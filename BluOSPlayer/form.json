@@ -1,0 +1,60 @@
+{
+    "elements": [
+        {
+            "type": "ExpansionPanel",
+            "caption": "Verbindung",
+            "expanded": true,
+            "items": [
+                { "type": "ValidationTextBox", "name": "Host", "caption": "IP-Adresse des Players" },
+                { "type": "NumberSpinner", "name": "Port", "caption": "Port", "minimum": 1, "maximum": 65535 },
+                { "type": "NumberSpinner", "name": "UpdateInterval", "caption": "Aktualisierungsintervall", "suffix": "Sekunden", "minimum": 0, "maximum": 3600 },
+                { "type": "Label", "caption": "0 = keine zyklische Abfrage. Nach jedem Befehl wird der Status ohnehin sofort neu gelesen." }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Ein- und Ausschalten",
+            "items": [
+                { "type": "NumberSpinner", "name": "DefaultPreset", "caption": "Favorit beim Einschalten (Preset-ID, 0 = letzte Quelle fortsetzen)", "minimum": 0, "maximum": 999 },
+                {
+                    "type": "Select",
+                    "name": "OffMode",
+                    "caption": "Ausschalten bedeutet",
+                    "options": [
+                        { "caption": "Stopp", "value": 0 },
+                        { "caption": "Pause", "value": 1 }
+                    ]
+                },
+                {
+                    "type": "Select",
+                    "name": "GroupOffMode",
+                    "caption": "Ausschalten, wenn der Player gruppiert ist",
+                    "options": [
+                        { "caption": "Nur diesen Player aus der Gruppe lösen (andere Räume spielen weiter)", "value": 0 },
+                        { "caption": "Ganze Gruppe stoppen", "value": 1 }
+                    ]
+                }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Bewegungsmelder",
+            "items": [
+                { "type": "SelectVariable", "name": "MotionVariable", "caption": "Bewegungs-/Präsenzvariable (Boolean)" },
+                { "type": "NumberSpinner", "name": "MotionDelay", "caption": "Ausschalten nach", "suffix": "Minuten ohne Bewegung", "minimum": 1, "maximum": 1440 },
+                { "type": "CheckBox", "name": "MotionInvert", "caption": "Variable ist invertiert (false = Bewegung)" },
+                { "type": "CheckBox", "name": "MotionResume", "caption": "Bei erneuter Bewegung wieder einschalten (nur wenn vorher automatisch ausgeschaltet)" }
+            ]
+        }
+    ],
+    "actions": [
+        { "type": "Button", "caption": "Status jetzt abfragen", "onClick": "BLUOS_Update($id);" },
+        { "type": "Button", "caption": "Favoriten neu einlesen", "onClick": "BLUOS_ReloadPresets($id); echo BLUOS_GetPresetList($id);" },
+        { "type": "Button", "caption": "Gruppe auflösen", "onClick": "BLUOS_LeaveGroup($id);" }
+    ],
+    "status": [
+        { "code": 102, "icon": "active", "caption": "Player verbunden" },
+        { "code": 104, "icon": "inactive", "caption": "Bitte IP-Adresse eintragen" },
+        { "code": 201, "icon": "error", "caption": "Player nicht erreichbar" }
+    ]
+}

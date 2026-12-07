@@ -1,0 +1,380 @@
+<style>
+    :root {
+        --c-text: var(--content-color, #1d2733);
+        --c-card: var(--card-color, #ffffff);
+        --c-accent: var(--accent-color, #1f7ae0);
+        --c-on-accent: var(--on-accent-color, #ffffff);
+        --c-muted: color-mix(in srgb, var(--c-text) 58%, transparent);
+        --c-soft: color-mix(in srgb, var(--c-text) 7%, transparent);
+        --c-softer: color-mix(in srgb, var(--c-text) 4%, transparent);
+        --c-line: color-mix(in srgb, var(--c-text) 12%, transparent);
+        --c-error: var(--error-color, #d6453d);
+    }
+    html, body { height: 100%; }
+    body { margin: 0; overflow: hidden; color: var(--c-text); -webkit-tap-highlight-color: transparent; }
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; }
+    svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    #wrap { height: 100%; container-type: size; }
+    #app { height: 100%; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; }
+
+    /* Kopfzeile */
+    header { display: flex; align-items: center; gap: 10px; min-height: 40px; }
+    .mini { display: none; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; background: var(--c-soft); flex: none; }
+    .who { flex: 1; min-width: 0; }
+    .room { font-weight: 600; font-size: 1.05em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub { font-size: .82em; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sub .motion { color: var(--c-accent); }
+    .power { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; background: var(--c-soft); color: var(--c-muted); flex: none; transition: background .2s, color .2s; }
+    .on .power { background: var(--c-accent); color: var(--c-on-accent); }
+    .banner { display: none; background: color-mix(in srgb, var(--c-error) 14%, transparent); color: var(--c-error); border-radius: 8px; padding: 6px 10px; font-size: .85em; }
+    .offline .banner { display: block; }
+
+    main { flex: 1; min-height: 0; display: flex; }
+    .view { display: none; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
+    #app[data-view="player"] .player, #app[data-view="favs"] .favs, #app[data-view="rooms"] .rooms { display: flex; }
+
+    /* Player */
+    .player { gap: 10px; }
+    .art { flex: 1 1 auto; min-height: 0; position: relative; display: flex; justify-content: center; }
+    .art .frame { position: relative; height: 100%; max-width: 100%; aspect-ratio: 1; }
+    .art img, .art .empty { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 14px; object-fit: cover; transition: filter .3s, opacity .3s; }
+    .art .glow { position: absolute; inset: 8% 6% -4%; border-radius: 30px; background-size: cover; background-position: center; filter: blur(22px) saturate(1.4); opacity: .45; }
+    .art .empty { display: grid; place-items: center; background: var(--c-soft); color: var(--c-muted); font-size: 42px; }
+    .off .art img, .off .art .glow { filter: grayscale(.7); opacity: .55; }
+    .off .art .glow { opacity: .15; }
+    .meta { text-align: center; min-width: 0; }
+    .title { font-weight: 600; font-size: 1.1em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .artist, .album { font-size: .88em; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .progress { height: 4px; border-radius: 2px; background: var(--c-soft); overflow: hidden; visibility: hidden; }
+    .progress i { display: block; height: 100%; width: 0; background: var(--c-accent); border-radius: 2px; }
+    .progress.show { visibility: visible; }
+    .controls { display: flex; justify-content: center; align-items: center; gap: 22px; }
+    .controls button { width: 42px; height: 42px; border-radius: 50%; display: grid; place-items: center; font-size: 20px; }
+    .controls button:active { background: var(--c-soft); }
+    .controls .play { width: 56px; height: 56px; background: var(--c-accent); color: var(--c-on-accent); font-size: 24px; }
+    .controls .play svg { fill: currentColor; stroke: none; }
+    .vol { display: flex; align-items: center; gap: 10px; }
+    .vol button { font-size: 18px; color: var(--c-muted); width: 28px; display: grid; place-items: center; }
+    .vol.muted button { color: var(--c-error); }
+    .vol span { font-size: .82em; color: var(--c-muted); width: 38px; text-align: right; font-variant-numeric: tabular-nums; }
+    input[type=range] { flex: 1; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c-accent) var(--p, 0%), var(--c-soft) var(--p, 0%)); outline: none; margin: 0; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+    input[type=range]::-moz-range-thumb { width: 18px; height: 18px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+    .muted input[type=range] { opacity: .45; }
+
+    /* Favoriten */
+    .favs, .rooms { overflow-y: auto; gap: 8px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(88px, 1fr)); gap: 10px; padding: 4px; }
+    .fav { display: flex; flex-direction: column; gap: 5px; text-align: left; min-width: 0; }
+    .fav .img { aspect-ratio: 1; border-radius: 10px; background: var(--c-soft) center / cover no-repeat; display: grid; place-items: center; font-weight: 700; font-size: 1.3em; color: var(--c-muted); outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .2s; }
+    .fav .name { font-size: .8em; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+    .fav.active .img { outline-color: var(--c-accent); }
+    .fav.active .name { color: var(--c-accent); font-weight: 600; }
+    .hint { color: var(--c-muted); font-size: .85em; padding: 8px 2px; }
+
+    /* Räume */
+    .rrow { display: flex; align-items: center; gap: 10px; padding: 9px 10px; border-radius: 10px; background: var(--c-softer); text-align: left; width: 100%; box-sizing: border-box; }
+    .rrow .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--c-line); flex: none; }
+    .rrow .dot.playing { background: #2e9d5b; }
+    .rrow .txt { flex: 1; min-width: 0; }
+    .rrow .n { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .rrow .r { font-size: .78em; color: var(--c-muted); }
+    .rrow.self { background: none; padding-top: 2px; padding-bottom: 2px; }
+    .sw { width: 40px; height: 24px; border-radius: 12px; background: var(--c-line); position: relative; flex: none; transition: background .2s; }
+    .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .2s; }
+    .member .sw { background: var(--c-accent); }
+    .member .sw::after { left: 19px; }
+    .ghost { border: 1px solid var(--c-line); border-radius: 10px; padding: 9px; font-size: .9em; margin-top: 4px; }
+    .ghost.hidden { display: none; }
+    .rtitle { font-size: .78em; text-transform: uppercase; letter-spacing: .06em; color: var(--c-muted); margin: 6px 2px 0; }
+
+    /* Navigation */
+    nav { display: flex; background: var(--c-soft); border-radius: 10px; padding: 3px; gap: 3px; flex: none; }
+    nav button { flex: 1; padding: 7px 4px; border-radius: 8px; font-size: .85em; color: var(--c-muted); white-space: nowrap; }
+    nav button.sel { background: var(--c-card); color: var(--c-text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    nav .badge { display: inline-block; min-width: 16px; padding: 0 4px; border-radius: 8px; background: var(--c-accent); color: var(--c-on-accent); font-size: .78em; margin-left: 3px; box-sizing: border-box; }
+    nav .badge:empty { display: none; }
+
+    /* Flache Kachel: kein großes Cover, Mini-Cover im Kopf */
+    @container (max-height: 330px) {
+        .art { display: none; }
+        .mini { display: block; }
+        .player { justify-content: center; }
+    }
+    @container (max-height: 200px) {
+        .meta, .progress { display: none; }
+        nav { display: none; }
+        #app[data-view] .player { display: flex; }
+        #app[data-view] .favs, #app[data-view] .rooms { display: none; }
+    }
+
+    /* Breite Kachel: Player links, Favoriten/Räume rechts */
+    @container (min-width: 620px) and (min-height: 340px) {
+        #app { display: grid; grid-template-columns: minmax(240px, 1fr) 1.15fr; grid-template-rows: auto auto 1fr; column-gap: 22px; row-gap: 10px; }
+        header { grid-column: 1 / -1; }
+        .banner { grid-column: 1 / -1; }
+        main { display: contents; }
+        .player { display: flex !important; grid-column: 1; grid-row: 3; }
+        nav { grid-column: 2; grid-row: 2; }
+        .offline nav { grid-row: 2; }
+        nav [data-go="player"] { display: none; }
+        .favs, .rooms { grid-column: 2; grid-row: 3; display: none !important; }
+        #app[data-panel="favs"] .favs, #app[data-panel="rooms"] .rooms { display: flex !important; }
+        .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+    }
+</style>
+
+<div id="wrap">
+    <div id="app" data-view="player" data-panel="favs">
+        <header>
+            <img id="mini" class="mini" alt="">
+            <div class="who">
+                <div id="room" class="room"></div>
+                <div id="sub" class="sub"></div>
+            </div>
+            <button id="power" class="power" title="Ein/Aus" onclick="tapPower()">
+                <svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg>
+            </button>
+        </header>
+        <div class="banner">Player nicht erreichbar</div>
+
+        <main>
+            <section class="view player">
+                <div class="art">
+                    <div class="frame">
+                        <div id="glow" class="glow"></div>
+                        <div class="empty"><svg viewBox="0 0 24 24"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></div>
+                        <img id="cover" alt="" style="display:none">
+                    </div>
+                </div>
+                <div class="meta">
+                    <div id="title" class="title"></div>
+                    <div id="artist" class="artist"></div>
+                    <div id="album" class="album"></div>
+                </div>
+                <div id="progress" class="progress"><i id="bar"></i></div>
+                <div class="controls">
+                    <button title="Zurück" onclick="send('Playback', 0)"><svg viewBox="0 0 24 24"><path d="M19 20 9 12l10-8z"/><path d="M5 19V5"/></svg></button>
+                    <button id="play" class="play" title="Play/Pause" onclick="tapPlay()"></button>
+                    <button title="Weiter" onclick="send('Playback', 4)"><svg viewBox="0 0 24 24"><path d="m5 4 10 8-10 8z"/><path d="M19 5v14"/></svg></button>
+                </div>
+                <div id="volrow" class="vol">
+                    <button id="mute" title="Stumm" onclick="tapMute()"></button>
+                    <input id="vol" type="range" min="0" max="100" step="1" oninput="volInput(this.value)" onchange="volChange(this.value)">
+                    <span id="volv"></span>
+                </div>
+            </section>
+
+            <section class="view favs">
+                <div id="favgrid" class="grid"></div>
+            </section>
+
+            <section class="view rooms">
+                <div id="selfrow"></div>
+                <div class="rtitle">Andere Räume dazuschalten</div>
+                <div id="roomlist" style="display:flex;flex-direction:column;gap:6px"></div>
+                <button id="leave" class="ghost hidden" onclick="send('TileLeaveGroup', true)"></button>
+            </section>
+        </main>
+
+        <nav>
+            <button data-go="player" onclick="go('player')">Player</button>
+            <button data-go="favs" onclick="go('favs')">Favoriten</button>
+            <button data-go="rooms" onclick="go('rooms')">Räume<span id="roomcount" class="badge"></span></button>
+        </nav>
+    </div>
+</div>
+
+<script>
+    const ICON_PLAY = '<svg viewBox="0 0 24 24"><path d="M7 4.5v15l13-7.5z"/></svg>';
+    const ICON_PAUSE = '<svg viewBox="0 0 24 24"><rect x="6" y="4.5" width="4" height="15" rx="1"/><rect x="14" y="4.5" width="4" height="15" rx="1"/></svg>';
+    const ICON_VOL = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+    const ICON_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 6 6"/><path d="m22 9-6 6"/></svg>';
+
+    let S = { rooms: [], presets: [] };
+    let IMG = { cover: '', presets: {} };
+    let received = 0;
+    let volDragging = false;
+
+    function $(id) { return document.getElementById(id); }
+
+    function send(ident, value) {
+        if (typeof requestAction === 'function') {
+            requestAction(ident, value);
+        }
+    }
+
+    // Nachrichten vom Modul: {state:{...}} und/oder {cover:"data:..."} und/oder {presetImages:{id:"data:..."}}
+    function handleMessage(data) {
+        const m = typeof data === 'string' ? JSON.parse(data) : data;
+        if (m.cover !== undefined) IMG.cover = m.cover;
+        if (m.presetImages !== undefined) IMG.presets = m.presetImages || {};
+        if (m.state !== undefined) { S = m.state; received = Date.now(); }
+        render();
+    }
+
+    function go(view) {
+        const app = $('app');
+        app.dataset.view = view;
+        if (view !== 'player') app.dataset.panel = view;
+        document.querySelectorAll('nav button').forEach(b => {
+            const wide = getComputedStyle(document.querySelector('nav [data-go="player"]')).display === 'none';
+            const current = wide ? app.dataset.panel : app.dataset.view;
+            b.classList.toggle('sel', b.dataset.go === current);
+        });
+    }
+
+    function tapPower() { S.power = !S.power; render(); send('Power', S.power); }
+    function tapPlay() { const playing = S.playback === 2; S.playback = playing ? 3 : 2; S.power = !playing; render(); send('Playback', S.playback); }
+    function tapMute() { S.mute = !S.mute; render(); send('Mute', S.mute); }
+    function volInput(v) { volDragging = true; S.volume = parseInt(v); renderVolume(); }
+    function volChange(v) { volDragging = false; send('Volume', parseInt(v)); }
+    function tapPreset(id) { S.preset = id; S.power = true; S.playback = 2; render(); send('Preset', id); }
+    function tapRoom(id) {
+        const r = S.rooms.find(x => x.id === id);
+        if (r) { r.member = !r.member; render(); }
+        send('TileToggleRoom', id);
+    }
+
+    function render() {
+        const app = $('app');
+        app.classList.toggle('on', !!S.power);
+        app.classList.toggle('off', !S.power);
+        app.classList.toggle('offline', S.online === false);
+
+        $('room').textContent = S.name || '';
+        renderSub();
+
+        $('title').textContent = S.title || (S.power ? '' : 'Aus');
+        $('artist').textContent = S.artist || '';
+        $('album').textContent = S.album || '';
+
+        const cover = $('cover');
+        if (IMG.cover) {
+            if (cover.src !== IMG.cover) cover.src = IMG.cover;
+            cover.style.display = '';
+            $('glow').style.backgroundImage = 'url("' + IMG.cover + '")';
+            $('mini').src = IMG.cover;
+        } else {
+            cover.style.display = 'none';
+            $('glow').style.backgroundImage = 'none';
+            $('mini').removeAttribute('src');
+        }
+
+        $('play').innerHTML = S.playback === 2 ? ICON_PAUSE : ICON_PLAY;
+        renderVolume();
+        renderProgress();
+        renderPresets();
+        renderRooms();
+        go($('app').dataset.view);
+    }
+
+    function renderSub() {
+        $('sub').innerHTML = '';
+        const sub = document.createElement('span');
+        sub.textContent = subtitle();
+        $('sub').appendChild(sub);
+        if (S.motionOffAt && S.power) {
+            const mins = Math.max(0, Math.ceil((S.motionOffAt * 1000 - Date.now()) / 60000));
+            const mo = document.createElement('span');
+            mo.className = 'motion';
+            mo.textContent = ' · Auto-Aus in ' + mins + ' min';
+            mo.title = 'Keine Bewegung erkannt';
+            $('sub').appendChild(mo);
+        }
+    }
+
+    function subtitle() {
+        if (S.online === false) return 'offline';
+        if (S.role === 'master') {
+            const n = S.rooms.filter(r => r.member).map(r => r.name);
+            return 'Gruppe mit ' + n.join(', ');
+        }
+        if (S.role === 'member') return 'spielt mit ' + (S.masterName || 'Gruppe');
+        if (!S.power) return S.playback === 3 ? 'Pausiert' : 'Aus';
+        return 'Spielt' + (S.service ? ' · ' + S.service : '');
+    }
+
+    function renderVolume() {
+        const v = Math.max(0, Math.min(100, S.volume || 0));
+        const slider = $('vol');
+        if (!volDragging) slider.value = v;
+        slider.style.setProperty('--p', v + '%');
+        $('volv').textContent = v + ' %';
+        $('mute').innerHTML = S.mute ? ICON_MUTE : ICON_VOL;
+        $('volrow').classList.toggle('muted', !!S.mute);
+    }
+
+    function renderProgress() {
+        const p = $('progress');
+        if (!S.totlen || S.totlen <= 0) { p.classList.remove('show'); return; }
+        let secs = S.secs || 0;
+        if (S.playback === 2 && received) secs += (Date.now() - received) / 1000;
+        $('bar').style.width = Math.min(100, secs / S.totlen * 100) + '%';
+        p.classList.add('show');
+    }
+
+    function renderPresets() {
+        const grid = $('favgrid');
+        grid.innerHTML = '';
+        if (!S.presets || S.presets.length === 0) {
+            grid.innerHTML = '<div class="hint">Keine Favoriten vorhanden. Favoriten (Presets) legst du in der BluOS-App an.</div>';
+            return;
+        }
+        S.presets.forEach(p => {
+            const b = document.createElement('button');
+            b.className = 'fav' + (S.power && S.preset === p.id ? ' active' : '');
+            b.onclick = () => tapPreset(p.id);
+            const img = document.createElement('div');
+            img.className = 'img';
+            const src = IMG.presets[p.id];
+            if (src) img.style.backgroundImage = 'url("' + src + '")';
+            else img.textContent = (p.name || '?').trim().charAt(0).toUpperCase();
+            const name = document.createElement('div');
+            name.className = 'name';
+            name.textContent = p.name;
+            b.appendChild(img);
+            b.appendChild(name);
+            grid.appendChild(b);
+        });
+    }
+
+    function renderRooms() {
+        const self = $('selfrow');
+        self.innerHTML = '';
+        const me = document.createElement('div');
+        me.className = 'rrow self';
+        me.innerHTML = '<span class="dot"></span><div class="txt"><div class="n"></div><div class="r"></div></div>';
+        me.querySelector('.dot').classList.toggle('playing', !!S.power);
+        me.querySelector('.n').textContent = (S.name || '') + ' (dieser Raum)';
+        me.querySelector('.r').textContent = S.role === 'master' ? 'Gruppen-Master' : S.role === 'member' ? 'Mitglied, Quelle: ' + (S.masterName || '') : 'Einzeln';
+        self.appendChild(me);
+
+        const list = $('roomlist');
+        list.innerHTML = '';
+        let count = 0;
+        (S.rooms || []).forEach(r => {
+            if (r.member) count++;
+            const b = document.createElement('button');
+            b.className = 'rrow' + (r.member ? ' member' : '');
+            b.onclick = () => tapRoom(r.id);
+            b.innerHTML = '<span class="dot"></span><div class="txt"><div class="n"></div><div class="r"></div></div><span class="sw"></span>';
+            b.querySelector('.dot').classList.toggle('playing', !!r.playing);
+            b.querySelector('.n').textContent = r.name;
+            b.querySelector('.r').textContent = r.member ? (r.master ? 'Quelle dieser Gruppe' : 'spielt mit') : (r.groupName ? 'in Gruppe ' + r.groupName : (r.playing ? 'spielt eigene Musik' : 'aus'));
+            list.appendChild(b);
+        });
+        if ((S.rooms || []).length === 0) {
+            list.innerHTML = '<div class="hint">Lege weitere BluOS-Instanzen an, um Räume zu gruppieren.</div>';
+        }
+        $('roomcount').textContent = count > 0 ? String(count) : '';
+        const leave = $('leave');
+        leave.classList.toggle('hidden', S.role === 'single' || !S.role);
+        leave.textContent = S.role === 'master' ? 'Gruppe auflösen' : 'Gruppe verlassen';
+    }
+
+    // Fortschritt und Abschalt-Countdown laufen lokal weiter
+    setInterval(() => { renderProgress(); if (S.motionOffAt) renderSub(); }, 1000);
+    go('player');
+</script>

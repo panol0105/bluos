@@ -1,0 +1,15 @@
+{
+    "id": "{875FB144-EC7E-428F-80EA-7B5437AFF90D}",
+    "name": "BluOSPlayer",
+    "type": 3,
+    "vendor": "Bluesound",
+    "aliases": [
+        "BluOS Player",
+        "Bluesound Player"
+    ],
+    "parentRequirements": [],
+    "childRequirements": [],
+    "implemented": [],
+    "prefix": "BLUOS",
+    "url": ""
+}
