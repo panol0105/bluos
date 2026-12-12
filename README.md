@@ -22,13 +22,62 @@ Voraussetzung: Symcon ab 7.1 (eigene Kachel per HTML-SDK), ausgelegt für Symcon
 
 Jede Player-Instanz bringt eine eigene Kachel für die Kachel-Visualisierung mit. Ziehe dafür einfach die Instanz (oder einen Link darauf) in die Visualisierung. Die Kachel nutzt die Farben deines Symcon-Themes, funktioniert also hell wie dunkel, und passt sich der Kachelgröße an:
 
-- **Große, breite Kachel:** links der Player mit Cover, Titel, Fortschritt, Tasten und Lautstärke, rechts umschaltbar „Favoriten“ (Raster mit Bildern) oder „Räume“.
-- **Hohe, schmale Kachel:** unten die Reiter „Player“, „Favoriten“ und „Räume“.
+- **Große, breite Kachel:** links der Player, rechts die Reiter „Favoriten“, „Musik“, „Liste“ und „Räume“.
+- **Hohe, schmale Kachel:** unten eine Symbolleiste mit Player, Favoriten, Musik, Liste und Räume.
 - **Flache Kachel:** Mini-Cover im Kopf, darunter Tasten und Lautstärke.
 
-Im Kopf siehst du Raumname, Gruppenstatus (z. B. „Gruppe mit Küche“) und, wenn der Bewegungsmelder gerade herunterzählt, „Auto-Aus in 12 min“. Rechts sitzt die Ein/Aus-Taste.
+### Kopfzeile
 
-Unter **Räume** schaltest du andere Räume per Schalter dazu oder weg. „Gruppe auflösen“ bzw. „Gruppe verlassen“ trennt alles wieder.
+- **Raumname und Status**, z. B. „Gruppe mit Küche“.
+- **Bewegungsmelder-Taste** (Männchen, nur wenn ein Bewegungsmelder eingestellt ist): zeigt den Countdown bis zum Auto-Aus, z. B. „20′“. Antippen pausiert das Auto-Aus bis morgen früh 4 Uhr („Pause“), erneutes Antippen aktiviert es wieder.
+- **Sleep-Timer** (Mond): antippen schaltet durch 15 → 30 → 60 → 90 Minuten → aus. Die Zahl zeigt die Restzeit. Nach Ablauf wird der Player ausgeschaltet (in Gruppen gilt die Einstellung „Ausschalten, wenn gruppiert“).
+- **Ein/Aus**
+
+### Player
+
+Cover, Titel, Fortschrittsbalken mit Zeitanzeige (antippen zum Spulen, soweit die Quelle das erlaubt), Zufall, Zurück, Play/Pause, Weiter, Wiederholen (aus → alle → Titel) und Lautstärke. Bei Radio, Spotify und Eingängen sind Zufall und Wiederholen ausgegraut, weil es dort keine Warteschlange gibt.
+
+### Musik: Radio, Amazon Music, Spotify und mehr
+
+Unter **Musik** stöberst und suchst du direkt in allen Diensten, die du in der BluOS-App verknüpft hast, z. B. TuneIn-Radio, Radio Paradise, Amazon Music, TIDAL, Qobuz, Deezer oder deiner Musikbibliothek. Was dort erscheint, liefert der Player selbst. Du siehst also dieselben Dienste wie in der BluOS-App.
+
+- Antippen öffnet einen Eintrag, die runde Play-Taste spielt ihn sofort (z. B. ein ganzes Album).
+- Ein einzelner Titel startet und danach läuft das Album bzw. die Playlist weiter.
+- Hat ein Dienst eine Suche, erscheint oben ein Suchfeld (z. B. Radiosender suchen bei TuneIn).
+- **Eingänge** (Bluetooth, Optisch, HDMI ARC …) findest du ebenfalls hier.
+
+**Spotify** läuft bei BluOS über Spotify Connect, der Player selbst kann Spotify nicht durchsuchen. Deshalb nutzt das Modul dafür das offizielle Symcon-Modul **„Spotify“** aus dem Module Store:
+
+1. Spotify-Modul installieren, eine Instanz anlegen und mit deinem Spotify-Konto verbinden (Spotify Premium ist für die Fernsteuerung nötig).
+2. In der BluOS-Instanz unter „Spotify (optional)“ diese Spotify-Instanz auswählen.
+3. Falls der Player in der Spotify-App anders heißt als in BluOS, den Namen dort eintragen.
+4. Den Player einmal in der Spotify-App als Lautsprecher auswählen, damit Spotify ihn kennt.
+
+Danach erscheint unter „Musik“ ganz oben **Spotify** mit deinen Playlists, gespeicherten Alben und der Spotify-Suche. Abgespielt wird immer auf dem Player der jeweiligen Kachel.
+
+### Liste (Warteschlange)
+
+Zeigt die Titel der aktuellen Warteschlange, der laufende Titel ist markiert. Antippen springt zu diesem Titel. Die Liste aktualisiert sich bei jedem Titelwechsel.
+
+### Welche Favoriten auf der Kachel erscheinen
+
+In den Einstellungen der Instanz findest du unter **„Kachel: Favoriten-Auswahl“** eine Liste aller Favoriten des Players:
+
+- **Haken setzen:** Der Favorit erscheint auf der Kachel, ohne Haken bleibt er verborgen.
+- **Reihenfolge:** Zeilen per Ziehen verschieben, so sortiert erscheinen die Favoriten auf der Kachel.
+- **Eigener Name:** Optional einen kürzeren Namen für die Kachel eintragen, z. B. „Jazz“ statt „Jazz-Radio“. In der BluOS-App bleibt der Name unverändert.
+- **Neue Favoriten:** Legst du in der BluOS-App einen Favoriten an, erscheint er automatisch am Ende der Liste und auf der Kachel. Das kannst du mit „Neue Favoriten automatisch anzeigen“ abschalten. Gelöschte Favoriten verschwinden von selbst.
+- **Neu laden:** „Favoriten vom Player neu laden“ holt die aktuelle Liste sofort.
+
+Solange du nichts einstellst, zeigt die Kachel alle Favoriten in der Reihenfolge der BluOS-App. Die Auswahl gilt nur für die Kachel. Die Variable „Favorit“ und Skripte können weiterhin alle Favoriten starten. Auch „Favorit beim Einschalten“ wählst du jetzt per Name aus einer Liste.
+
+### Räume
+
+- **Schalter** pro Raum: Raum zur Gruppe dazuschalten oder herausnehmen.
+- **Lautstärkeregler und Stumm** pro Raum: So machst du z. B. vom Wohnzimmer aus die Küche leiser, egal ob gruppiert oder nicht.
+- **Lautstärke ganze Gruppe** (− / +): alle Räume der Gruppe gemeinsam leiser oder lauter, erscheint nur bei einer Gruppe.
+- **Alle Räume:** Alle Player spielen die Musik dieser Gruppe bzw. dieses Raums.
+- **Gruppe auflösen** bzw. **Gruppe verlassen** trennt wieder.
 
 Die Bilder (Cover und Favoriten) holt das Modul selbst vom Player und schickt sie verkleinert an die Kachel. Deshalb funktioniert die Kachel auch über den Fernzugriff, ohne dass dein Handy den Player direkt erreichen muss.
 
@@ -51,11 +100,12 @@ Lege danach pro Player über *Instanz hinzufügen* die Instanz „BluOSPlayer“
 ## Einstellungen
 
 - **Aktualisierungsintervall** (Standard 10 s): Nach jedem Befehl wird der Status ohnehin nach etwa 1,5 s neu gelesen.
-- **Favorit beim Einschalten**: Preset-ID (die Schaltfläche „Favoriten neu einlesen“ zeigt alle IDs an).
+- **Favorit beim Einschalten**: Auswahl per Name aus den Favoriten des Players.
 - **Ausschalten bedeutet**: Stopp oder Pause.
 - **Ausschalten, wenn gruppiert**:
   - *Nur diesen Player aus der Gruppe lösen* (Standard): Die anderen Räume spielen weiter. Ausnahme: Schaltest du in einer Zweiergruppe den Master aus, endet die Musik auch im zweiten Raum, weil die Quelle am Master hängt. Ab drei Playern übernehmen die übrigen die Gruppe.
   - *Ganze Gruppe stoppen*
+- **Spotify (optional)**: Spotify-Instanz und ggf. Name des Players in Spotify (siehe oben).
 - **Bewegungsmelder**: Boolean-Variable (Bewegung oder Präsenz) und Nachlaufzeit in Minuten. Läuft Musik und es gibt so lange keine Bewegung, wird der Player ausgeschaltet; gilt eine Gruppe, gilt die Regel oben. Optional:
   - „invertiert“, falls dein Melder `false` bei Bewegung liefert
   - „bei erneuter Bewegung wieder einschalten“, das greift nur, wenn der Bewegungsmelder vorher ausgeschaltet hat
@@ -75,6 +125,12 @@ BLUOS_RemovePlayer(23456, 12345);    // 12345 aus der Gruppe nehmen
 BLUOS_GroupAll(23456);               // alle Player zu 23456 hinzufügen ("Party-Modus")
 BLUOS_LeaveGroup(12345);             // verlassen bzw. als Master die Gruppe auflösen
 BLUOS_ChangeGroupVolume(23456, 2);   // ganze Gruppe +2 dB (Master-Instanz verwenden)
+BLUOS_SetSleepTimer(12345, 30);      // in 30 Minuten ausschalten, 0 = Sleep-Timer aus
+BLUOS_PauseMotionOff(12345, true);   // Auto-Aus per Bewegungsmelder bis morgen 4 Uhr pausieren
+BLUOS_Seek(12345, 90);               // im Titel auf 1:30 springen
+BLUOS_PlayQueueItem(12345, 0);       // ersten Titel der Warteschlange spielen
+BLUOS_SetRepeat(12345, 1);           // 0 = aus, 1 = alle, 2 = Titel
+BLUOS_SetShuffle(12345, true);
 echo BLUOS_GetPresetList(12345);
 BLUOS_Update(12345);
 ```
@@ -83,6 +139,9 @@ BLUOS_Update(12345);
 
 - **Kein echtes Standby:** Die BluOS-Schnittstelle kennt keinen Befehl zum Ein- oder Ausschalten. „Aus“ bedeutet deshalb Stopp oder Pause. Die Player gehen danach von selbst in ihren Ruhemodus.
 - **Favoriten anlegen:** Presets kannst du nur in der BluOS-App anlegen oder löschen.
-- **Gruppen-Lautstärke:** Lautstärke und Stumm gelten für jeden Player einzeln. Die Lautstärke der ganzen Gruppe änderst du mit `BLUOS_ChangeGroupVolume` an der Master-Instanz.
+- **Gruppen-Lautstärke:** Lautstärke und Stumm gelten für jeden Player einzeln. Die ganze Gruppe änderst du in der Kachel unter „Räume“ oder per `BLUOS_ChangeGroupVolume` an der Master-Instanz.
+- **Musikdienste:** Unter „Musik“ erscheinen nur Dienste, die in der BluOS-App verknüpft sind. Amazon Music muss also vorher in der BluOS-App angemeldet sein. Aufbau und Suche liefert jeder Dienst selbst, deshalb sieht es je nach Dienst etwas unterschiedlich aus.
+- **Spotify-Fehlermeldung „Spotify kennt den Player noch nicht“:** Wähle den Player einmal in der Spotify-App als Lautsprecher aus, oder trage unter „Spotify (optional)“ den Namen ein, den die Spotify-App für den Player anzeigt.
+- **Bilder in „Musik“:** Bilder aus dem Internet (https) lädt dein Gerät direkt, lokale Bilder vom Player und unverschlüsselte Senderlogos liefert das Modul verkleinert mit aus.
 - **Cover von Streamingdiensten:** Diese Cover lädt Symcon teilweise direkt aus dem Internet. Der Symcon-Server braucht dafür Internetzugang.
 - **Fehlersuche:** Öffne bei Problemen das Debug-Fenster der Instanz. Dort siehst du alle Anfragen und Antworten. Zum Test kannst du im Browser `http://<IP>:11000/Status` aufrufen.

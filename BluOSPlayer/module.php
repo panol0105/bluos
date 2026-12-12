@@ -48,6 +48,14 @@ class BluOSPlayer extends IPSModule
         $this->RegisterPropertyBoolean('MotionInvert', false);
         $this->RegisterPropertyBoolean('MotionResume', false);
 
+        // Kachel: Auswahl und Reihenfolge der Favoriten
+        $this->RegisterPropertyString('TileFavorites', '[]');
+        $this->RegisterPropertyBoolean('ShowNewFavorites', true);
+
+        // Spotify über das Symcon-Spotify-Modul
+        $this->RegisterPropertyInteger('SpotifyInstance', 0);
+        $this->RegisterPropertyString('SpotifyDevice', '');
+
         // Interner Zustand
         $this->RegisterAttributeString('State', '');
         $this->RegisterAttributeString('CoverURL', '');
@@ -57,9 +65,11 @@ class BluOSPlayer extends IPSModule
         $this->RegisterAttributeString('Slaves', '[]');        // [[ip, port], ...] wenn dieser Player Gruppen-Master ist
         $this->RegisterAttributeString('Actions', '{}');       // skip/back-URLs bei Streams
         $this->RegisterAttributeBoolean('AutoOff', false);     // wurde durch Bewegungsmelder ausgeschaltet
+        $this->RegisterAttributeInteger('MotionPausedUntil', 0); // Auto-Aus pausiert bis (Unix-Zeit)
 
         $this->RegisterTimer('Update', 0, 'BLUOS_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('MotionOff', 0, 'BLUOS_MotionTimeout($_IPS[\'TARGET\']);');
+        $this->RegisterTimer('SleepOff', 0, 'BLUOS_SleepTimeout($_IPS[\'TARGET\']);');
 
         // Eigene Kachel (HTML-SDK)
         $this->SetVisualizationType(1);
@@ -131,6 +141,10 @@ class BluOSPlayer extends IPSModule
         if ($motionID > 0 && IPS_VariableExists($motionID)) {
             $this->RegisterMessage($motionID, VM_UPDATE);
             $this->RegisterReference($motionID);
+        }
+        $spotifyID = $this->ReadPropertyInteger('SpotifyInstance');
+        if ($spotifyID > 0 && IPS_InstanceExists($spotifyID)) {
+            $this->RegisterReference($spotifyID);
         }
 
         if (IPS_GetKernelRunlevel() != KR_READY) {
@@ -231,6 +245,55 @@ class BluOSPlayer extends IPSModule
 
             case 'TileLeaveGroup':
                 $this->LeaveGroup();
+                break;
+
+            case 'TileGroupAll':
+                $this->TileGroupAll();
+                break;
+
+            case 'TileGroupVolume':
+                $this->TileGroupVolume((int) $Value);
+                break;
+
+            case 'TileRoomVolume':
+                $data = json_decode((string) $Value, true);
+                $id = (int) ($data['id'] ?? 0);
+                if ($this->IsBluOSInstance($id)) {
+                    if (isset($data['mute'])) {
+                        BLUOS_SetMute($id, (bool) $data['mute']);
+                    } else {
+                        BLUOS_SetVolume($id, (int) ($data['volume'] ?? 0));
+                    }
+                }
+                break;
+
+            case 'TileSeek':
+                $this->Seek((int) $Value);
+                break;
+
+            case 'TileSleep':
+                $this->SetSleepTimer((int) $Value);
+                break;
+
+            case 'TileMotionPause':
+                $this->PauseMotionOff((bool) $Value);
+                break;
+
+            case 'TileQueue':
+                $this->SendQueue((string) $Value);
+                break;
+
+            case 'TileQueuePlay':
+                $this->PlayQueueItem((int) $Value);
+                break;
+
+            case 'TileBrowse':
+                $this->TileBrowse(json_decode((string) $Value, true) ?: []);
+                break;
+
+            case 'TileBrowsePlay':
+                $data = json_decode((string) $Value, true) ?: [];
+                $this->TileBrowsePlay((string) ($data['url'] ?? ''), (string) ($data['nonce'] ?? ''));
                 break;
 
             default:
@@ -565,6 +628,9 @@ class BluOSPlayer extends IPSModule
         if ($motionID > 0 && IPS_VariableExists($motionID) && $this->IsMotion(GetValue($motionID))) {
             return; // inzwischen wieder Bewegung
         }
+        if ($this->IsMotionPaused()) {
+            return;
+        }
 
         if ($this->GetValue('Power')) {
             $this->SendDebug('Motion', 'Keine Bewegung - schalte aus', 0);
@@ -603,8 +669,11 @@ class BluOSPlayer extends IPSModule
         $this->SetValueIfChanged('Album', $title3);
         $this->SetValueIfChanged('Service', (string) $xml->service);
         $this->SetBuffer('Progress', json_encode([
-            'secs'   => (int) $xml->secs,
-            'totlen' => isset($xml->totlen) && !isset($xml->streamUrl) ? (int) $xml->totlen : 0
+            'secs'    => (int) $xml->secs,
+            'totlen'  => isset($xml->totlen) && !isset($xml->streamUrl) ? (int) $xml->totlen : 0,
+            'canSeek' => isset($xml->canSeek) ? (int) $xml->canSeek == 1 : (isset($xml->totlen) && !isset($xml->streamUrl)),
+            'song'    => isset($xml->song) ? (int) $xml->song : -1,
+            'stream'  => isset($xml->streamUrl)
         ]));
 
         if (isset($xml->repeat)) {
@@ -646,6 +715,9 @@ class BluOSPlayer extends IPSModule
             }
         }
         $this->SetValueIfChanged('Mute', isset($xml['mute']) && (int) $xml['mute'] == 1);
+        if (isset($xml['name'])) {
+            $this->SetBuffer('PlayerName', (string) $xml['name']);
+        }
 
         $masterAddress = '';
         if (isset($xml->master) && trim((string) $xml->master) !== '') {
@@ -860,6 +932,112 @@ class BluOSPlayer extends IPSModule
     }
 
     // ---------------------------------------------------------------------
+    // Konfigurationsformular mit Favoritenliste
+    // ---------------------------------------------------------------------
+
+    public function GetConfigurationForm()
+    {
+        $form = json_decode(file_get_contents(__DIR__ . '/form.json'), true);
+
+        if ($this->GetBuffer('TilePresets') === '' && trim($this->ReadPropertyString('Host')) !== '') {
+            $this->ReloadPresets();
+        }
+        $rows = $this->GetFavoriteRows();
+
+        // Auswahl "Favorit beim Einschalten" mit Namen füllen
+        $options = [['caption' => 'Keiner – letzte Quelle fortsetzen', 'value' => 0]];
+        $known = [];
+        foreach ($rows as $row) {
+            $options[] = ['caption' => $row['PresetID'] . ': ' . $row['Name'], 'value' => $row['PresetID']];
+            $known[] = $row['PresetID'];
+        }
+        $default = $this->ReadPropertyInteger('DefaultPreset');
+        if ($default > 0 && !in_array($default, $known)) {
+            $options[] = ['caption' => 'Favorit ' . $default . ' (nicht mehr vorhanden)', 'value' => $default];
+        }
+
+        $this->FillFormElement($form['elements'], 'TileFavorites', 'values', $rows);
+        $this->FillFormElement($form['elements'], 'DefaultPreset', 'options', $options);
+        return json_encode($form);
+    }
+
+    /** Favoriten neu vom Player laden und das Formular aktualisieren (Schaltfläche im Formular). */
+    public function ReloadFavoritesForm()
+    {
+        $this->ReloadPresets();
+        $this->ReloadForm();
+    }
+
+    private function FillFormElement(array &$elements, string $name, string $key, $value): bool
+    {
+        foreach ($elements as &$element) {
+            if (($element['name'] ?? '') === $name) {
+                $element[$key] = $value;
+                return true;
+            }
+            if (isset($element['items']) && $this->FillFormElement($element['items'], $name, $key, $value)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Verbindet die gespeicherte Auswahl (Reihenfolge, Häkchen, eigene Namen) mit den
+     * aktuellen Favoriten des Players. Gelöschte Favoriten fallen weg, neue werden angehängt.
+     */
+    private function GetFavoriteRows(): array
+    {
+        $player = json_decode($this->GetBuffer('TilePresets') ?: '[]', true);
+        $saved = json_decode($this->ReadPropertyString('TileFavorites'), true);
+        if (!is_array($saved)) {
+            $saved = [];
+        }
+
+        $names = [];
+        foreach ($player as $preset) {
+            $names[(int) $preset['id']] = $preset['name'];
+        }
+
+        $rows = [];
+        $seen = [];
+        foreach ($saved as $row) {
+            $id = (int) ($row['PresetID'] ?? 0);
+            if ($id <= 0 || isset($seen[$id]) || (count($names) > 0 && !isset($names[$id]))) {
+                continue;
+            }
+            $seen[$id] = true;
+            $rows[] = [
+                'Show'     => (bool) ($row['Show'] ?? true),
+                'PresetID' => $id,
+                'Name'     => $names[$id] ?? (string) ($row['Name'] ?? ''),
+                'Label'    => (string) ($row['Label'] ?? '')
+            ];
+        }
+
+        $showNew = count($saved) == 0 || $this->ReadPropertyBoolean('ShowNewFavorites');
+        foreach ($names as $id => $name) {
+            if (!isset($seen[$id])) {
+                $rows[] = ['Show' => $showNew, 'PresetID' => $id, 'Name' => $name, 'Label' => ''];
+            }
+        }
+        return $rows;
+    }
+
+    /** Favoriten für die Kachel: nur angehakte, in der gewählten Reihenfolge, ggf. mit eigenem Namen. */
+    private function GetTilePresets(): array
+    {
+        $result = [];
+        foreach ($this->GetFavoriteRows() as $row) {
+            if ($row['Show']) {
+                $label = trim($row['Label']);
+                $result[] = ['id' => $row['PresetID'], 'name' => $label !== '' ? $label : $row['Name']];
+            }
+        }
+        return $result;
+    }
+
+    // ---------------------------------------------------------------------
     // Eigene Kachel (HTML-SDK)
     // ---------------------------------------------------------------------
 
@@ -919,13 +1097,17 @@ class BluOSPlayer extends IPSModule
             if (!$member && $group != 0 && IPS_ObjectExists($group)) {
                 $groupName = IPS_GetName($group);
             }
+            $volumeID = @IPS_GetObjectIDByIdent('Volume', $id);
+            $muteID = @IPS_GetObjectIDByIdent('Mute', $id);
             $rooms[] = [
                 'id'        => $id,
                 'name'      => IPS_GetName($id),
                 'member'    => $member,
                 'master'    => $member && $id == $groupKey,
                 'playing'   => $powerID !== false ? (bool) GetValue($powerID) : false,
-                'groupName' => $groupName
+                'groupName' => $groupName,
+                'volume'    => $volumeID !== false ? (int) GetValue($volumeID) : 0,
+                'mute'      => $muteID !== false ? (bool) GetValue($muteID) : false
             ];
         }
 
@@ -947,13 +1129,23 @@ class BluOSPlayer extends IPSModule
             'volume'      => (int) $this->GetValue('Volume'),
             'mute'        => (bool) $this->GetValue('Mute'),
             'preset'      => (int) $this->GetValue('Preset'),
-            'presets'     => json_decode($this->GetBuffer('TilePresets') ?: '[]', true),
+            'presets'     => $this->GetTilePresets(),
+            'presetsTotal' => count(json_decode($this->GetBuffer('TilePresets') ?: '[]', true)),
             'role'        => $role,
             'masterName'  => $role == 'member' && IPS_ObjectExists($groupKey) ? IPS_GetName($groupKey) : '',
             'rooms'       => $rooms,
             'secs'        => (int) ($progress['secs'] ?? 0),
             'totlen'      => (int) ($progress['totlen'] ?? 0),
-            'motionOffAt' => $motionOffAt
+            'canSeek'     => (bool) ($progress['canSeek'] ?? false),
+            'song'        => (int) ($progress['song'] ?? -1),
+            'stream'      => (bool) ($progress['stream'] ?? false),
+            'repeat'      => (int) $this->GetValue('Repeat'),
+            'shuffle'     => (bool) $this->GetValue('Shuffle'),
+            'motionOffAt' => $motionOffAt,
+            'motion'      => $this->ReadPropertyInteger('MotionVariable') > 0,
+            'motionPausedUntil' => $this->IsMotionPaused() ? $this->ReadAttributeInteger('MotionPausedUntil') : 0,
+            'sleepAt'     => $this->GetTimerInterval('SleepOff') > 0 ? (int) $this->GetBuffer('SleepAt') : 0,
+            'spotify'     => $this->SpotifyAvailable()
         ];
     }
 
@@ -1006,6 +1198,578 @@ class BluOSPlayer extends IPSModule
     }
 
     // ---------------------------------------------------------------------
+    // Sleep-Timer, Spulen, Auto-Aus-Pause, Gruppenlautstärke
+    // ---------------------------------------------------------------------
+
+    /** Schaltet den Player nach X Minuten aus (0 = Sleep-Timer aus). */
+    public function SetSleepTimer(int $Minutes)
+    {
+        if ($Minutes <= 0) {
+            $this->SetTimerInterval('SleepOff', 0);
+            $this->SetBuffer('SleepAt', '');
+        } else {
+            $this->SetTimerInterval('SleepOff', $Minutes * 60 * 1000);
+            $this->SetBuffer('SleepAt', (string) (time() + $Minutes * 60));
+        }
+        $this->PushTile(true);
+    }
+
+    /** Wird vom Sleep-Timer aufgerufen. */
+    public function SleepTimeout()
+    {
+        $this->SetTimerInterval('SleepOff', 0);
+        $this->SetBuffer('SleepAt', '');
+        if ($this->GetValue('Power')) {
+            $this->PowerOff();
+        }
+        $this->PushTile(true);
+    }
+
+    /** Springt im aktuellen Titel an eine Position (Sekunden). */
+    public function Seek(int $Seconds)
+    {
+        $this->Request('/Play?seek=' . max(0, $Seconds));
+        $this->RefreshSoon();
+    }
+
+    /** Auto-Aus durch den Bewegungsmelder bis morgen früh 4 Uhr pausieren (true) oder wieder aktivieren (false). */
+    public function PauseMotionOff(bool $Pause)
+    {
+        if ($Pause) {
+            $until = strtotime('today 04:00');
+            if ($until <= time()) {
+                $until = strtotime('tomorrow 04:00');
+            }
+            $this->WriteAttributeInteger('MotionPausedUntil', $until);
+            $this->SetTimerInterval('MotionOff', 0);
+        } else {
+            $this->WriteAttributeInteger('MotionPausedUntil', 0);
+            $this->CheckMotionTimer();
+        }
+        $this->PushTile(true);
+    }
+
+    private function IsMotionPaused(): bool
+    {
+        $until = $this->ReadAttributeInteger('MotionPausedUntil');
+        if ($until > 0 && time() >= $until) {
+            $this->WriteAttributeInteger('MotionPausedUntil', 0);
+            return false;
+        }
+        return $until > 0;
+    }
+
+    /** Ganze Gruppe lauter/leiser (dB), funktioniert von jedem Raum der Gruppe aus. */
+    private function TileGroupVolume(int $delta)
+    {
+        $groupKey = (int) $this->GetValue('Group');
+        if ($groupKey == 0 || $groupKey == $this->InstanceID) {
+            $this->ChangeGroupVolume($delta);
+        } elseif ($this->IsBluOSInstance($groupKey)) {
+            BLUOS_ChangeGroupVolume($groupKey, $delta);
+        }
+        $this->RefreshAllPlayersSoon();
+    }
+
+    /** "Alle Räume": alle Player spielen die Musik dieser Gruppe. */
+    private function TileGroupAll()
+    {
+        $groupKey = (int) $this->GetValue('Group');
+        if ($groupKey != 0 && $groupKey != $this->InstanceID && $this->IsBluOSInstance($groupKey)) {
+            BLUOS_GroupAll($groupKey);
+        } else {
+            $this->GroupAll();
+        }
+        $this->PushTile(true);
+    }
+
+    // ---------------------------------------------------------------------
+    // Warteschlange
+    // ---------------------------------------------------------------------
+
+    /** Spielt einen Titel der Warteschlange (Position ab 0). */
+    public function PlayQueueItem(int $Position)
+    {
+        $this->Request('/Play?seek=0&id=' . max(0, $Position));
+        $this->RefreshSoon();
+    }
+
+    private function SendQueue(string $nonce)
+    {
+        $xml = $this->Request('/Playlist?start=0&end=199');
+        $items = [];
+        if ($xml !== null) {
+            foreach ($xml->song as $song) {
+                $items[] = [
+                    'id'     => (int) $song['id'],
+                    'title'  => (string) $song->title,
+                    'artist' => (string) $song->art,
+                    'album'  => (string) $song->alb
+                ];
+            }
+        }
+        $progress = json_decode($this->GetBuffer('Progress') ?: '{}', true);
+        $this->SendTile(['queue' => [
+            'nonce'   => $nonce,
+            'error'   => $xml === null ? 'Warteschlange konnte nicht geladen werden.' : '',
+            'name'    => $xml !== null ? (string) $xml['name'] : '',
+            'length'  => $xml !== null ? (int) $xml['length'] : 0,
+            'current' => (int) ($progress['song'] ?? -1),
+            'stream'  => (bool) ($progress['stream'] ?? false),
+            'items'   => $items
+        ]]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Musik: Stöbern und Suchen (BluOS-Dienste, Eingänge, Spotify)
+    // ---------------------------------------------------------------------
+
+    private function TileBrowse(array $request)
+    {
+        $nonce = (string) ($request['nonce'] ?? '');
+        $key = (string) ($request['key'] ?? '');
+        $query = trim((string) ($request['q'] ?? ''));
+        $append = (bool) ($request['append'] ?? false);
+
+        if ($key === '') {
+            $result = $this->BrowseRoot();
+        } elseif ($key === 'inputs') {
+            $result = ['title' => 'Eingänge', 'items' => $this->GetInputItems()];
+        } elseif (strpos($key, 'sp:') === 0) {
+            $result = $this->SpotifyBrowse($key, $query);
+        } else {
+            $path = '/Browse?key=' . rawurlencode($key) . ($query !== '' ? '&q=' . rawurlencode($query) : '');
+            $xml = $this->Request($path);
+            $result = $xml !== null ? $this->ParseBrowse($xml) : ['error' => 'Der Player hat nicht geantwortet.'];
+        }
+
+        // Bilder: https direkt laden lassen, lokale/http-Bilder über das Modul ausliefern
+        $proxy = [];
+        foreach ($result['items'] ?? [] as $index => $item) {
+            $image = (string) ($item['image'] ?? '');
+            if ($image === '' || stripos($image, 'https://') === 0) {
+                continue;
+            }
+            $url = $this->ResolveImageURL($image);
+            $result['items'][$index]['image'] = '';
+            $result['items'][$index]['imageKey'] = $url;
+            $proxy[$url] = true;
+        }
+
+        $result += ['title' => '', 'items' => [], 'searchKey' => '', 'nextKey' => '', 'error' => ''];
+        $result['nonce'] = $nonce;
+        $result['key'] = $key;
+        $result['q'] = $query;
+        $result['append'] = $append;
+        $this->SendTile(['browse' => $result]);
+
+        if (count($proxy) > 0) {
+            $this->SendProxiedImages(array_slice(array_keys($proxy), 0, 80), $nonce);
+        }
+    }
+
+    private function BrowseRoot(): array
+    {
+        $items = [];
+        if ($this->SpotifyAvailable()) {
+            $items[] = ['type' => 'link', 'text' => 'Spotify', 'text2' => 'Deine Playlists und Suche', 'browseKey' => 'sp:root', 'icon' => 'spotify'];
+        }
+
+        $hasInputs = false;
+        $xml = $this->Request('/Browse');
+        if ($xml !== null) {
+            foreach ($this->ParseBrowse($xml)['items'] as $item) {
+                if ($this->SpotifyAvailable() && stripos($item['text'], 'spotify') !== false) {
+                    continue; // Spotify läuft über das Spotify-Modul
+                }
+                if (!empty($item['inputType'])) {
+                    $hasInputs = true;
+                }
+                $items[] = $item;
+            }
+        }
+
+        if (!$hasInputs && count($this->GetInputItems()) > 0) {
+            $items[] = ['type' => 'link', 'text' => 'Eingänge', 'text2' => 'Bluetooth, Optisch, HDMI …', 'browseKey' => 'inputs', 'icon' => 'input'];
+        }
+        return [
+            'title' => 'Musik',
+            'items' => $items,
+            'error' => $xml === null && count($items) == 0 ? 'Der Player hat nicht geantwortet.' : ''
+        ];
+    }
+
+    private function ParseBrowse(SimpleXMLElement $xml): array
+    {
+        $result = [
+            'title'     => (string) $xml['serviceName'],
+            'searchKey' => (string) $xml['searchKey'],
+            'nextKey'   => (string) $xml['nextKey'],
+            'items'     => []
+        ];
+        foreach ($xml->children() as $child) {
+            if ($child->getName() === 'item') {
+                $result['items'][] = $this->ParseBrowseItem($child);
+            } elseif ($child->getName() === 'category') {
+                $result['items'][] = ['type' => 'section', 'text' => (string) $child['text']];
+                foreach ($child->item as $item) {
+                    $result['items'][] = $this->ParseBrowseItem($item);
+                }
+                if ((string) $child['nextKey'] !== '') {
+                    $result['items'][] = ['type' => 'link', 'text' => 'Mehr …', 'browseKey' => (string) $child['nextKey']];
+                }
+            }
+        }
+        return $result;
+    }
+
+    private function ParseBrowseItem(SimpleXMLElement $item): array
+    {
+        $type = (string) $item['type'];
+        $playURL = (string) $item['playURL'];
+        // Einzelne Titel: mit autoplayURL läuft danach das Album/die Playlist weiter
+        if ($type === 'track' && (string) $item['autoplayURL'] !== '') {
+            $playURL = (string) $item['autoplayURL'];
+        }
+        if ($playURL === '' && (string) $item['URL'] !== '' && (string) $item['inputType'] !== '') {
+            $playURL = '/Play?url=' . rawurlencode((string) $item['URL']);
+        }
+        return [
+            'type'      => $type,
+            'text'      => (string) $item['text'],
+            'text2'     => (string) $item['text2'],
+            'image'     => (string) $item['image'],
+            'browseKey' => (string) $item['browseKey'],
+            'playURL'   => $playURL,
+            'inputType' => (string) $item['inputType']
+        ];
+    }
+
+    private function GetInputItems(): array
+    {
+        $cached = $this->GetBuffer('InputItems');
+        if ($cached !== '') {
+            return json_decode($cached, true);
+        }
+        $items = [];
+        $xml = $this->Request('/RadioBrowse?service=Capture');
+        if ($xml !== null) {
+            foreach ($xml->xpath('//item') ?: [] as $item) {
+                $url = (string) $item['URL'];
+                if ($url === '') {
+                    continue;
+                }
+                $items[] = [
+                    'type'      => 'audio',
+                    'text'      => (string) $item['text'],
+                    'text2'     => '',
+                    'image'     => (string) $item['image'],
+                    'browseKey' => '',
+                    'playURL'   => '/Play?url=' . rawurlencode($url),
+                    'inputType' => (string) $item['inputType'],
+                    'icon'      => 'input'
+                ];
+            }
+            $this->SetBuffer('InputItems', json_encode($items));
+        }
+        return $items;
+    }
+
+    private function TileBrowsePlay(string $url, string $nonce)
+    {
+        if (strpos($url, 'sp:play:') === 0) {
+            $this->SpotifyPlay(substr($url, 8), $nonce);
+            return;
+        }
+        // Nur Pfade auf diesem Player zulassen
+        if (stripos($url, $this->BaseURL()) === 0) {
+            $url = substr($url, strlen($this->BaseURL()));
+        }
+        if ($url === '' || $url[0] !== '/') {
+            $this->SendTile(['toast' => ['nonce' => $nonce, 'text' => 'Dieser Eintrag lässt sich nicht direkt abspielen.']]);
+            return;
+        }
+        $this->WriteAttributeBoolean('AutoOff', false);
+        $result = $this->Request($url);
+        if ($result === null) {
+            $this->SendTile(['toast' => ['nonce' => $nonce, 'text' => 'Der Player konnte das nicht abspielen.']]);
+        }
+        $this->RefreshSoon();
+    }
+
+    /** Lädt Bilder (lokal vom Player oder per http) und schickt sie verkleinert an die Kachel. */
+    private function SendProxiedImages(array $urls, string $nonce)
+    {
+        $cache = json_decode($this->GetBuffer('ImageCache') ?: '{}', true);
+        $batch = [];
+        foreach ($urls as $url) {
+            if (!isset($cache[$url])) {
+                $data = $this->Download($url);
+                $cache[$url] = $data !== null ? $this->ToDataURL($data, 120) : '';
+            }
+            if ($cache[$url] !== '') {
+                $batch[$url] = $cache[$url];
+            }
+            if (count($batch) >= 10) {
+                $this->SendTile(['browseImages' => ['nonce' => $nonce, 'map' => $batch]]);
+                $batch = [];
+            }
+        }
+        if (count($batch) > 0) {
+            $this->SendTile(['browseImages' => ['nonce' => $nonce, 'map' => $batch]]);
+        }
+        if (count($cache) > 150) {
+            $cache = array_slice($cache, -150, null, true);
+        }
+        $this->SetBuffer('ImageCache', json_encode($cache));
+    }
+
+    private function SendTile(array $message)
+    {
+        $this->UpdateVisualizationValue(json_encode($message, JSON_INVALID_UTF8_SUBSTITUTE));
+    }
+
+    // ---------------------------------------------------------------------
+    // Spotify (über das Symcon-Spotify-Modul, Wiedergabe per Spotify Connect)
+    // ---------------------------------------------------------------------
+
+    private function SpotifyAvailable(): bool
+    {
+        $id = $this->ReadPropertyInteger('SpotifyInstance');
+        return $id > 0 && IPS_InstanceExists($id) && function_exists('SPO_MakeAPIRequest');
+    }
+
+    private function SpotifyApi(string $method, string $path, string $body = ''): ?array
+    {
+        $response = @SPO_MakeAPIRequest($this->ReadPropertyInteger('SpotifyInstance'), $method, $path, $body);
+        if ($response === false || $response === null) {
+            $this->SendDebug('Spotify', $method . ' ' . $path . ' fehlgeschlagen', 0);
+            return null;
+        }
+        if ($response === '') {
+            return [];
+        }
+        $data = json_decode($response, true);
+        if (!is_array($data) || isset($data['error'])) {
+            $this->SendDebug('Spotify', $method . ' ' . $path . ' => ' . substr((string) $response, 0, 300), 0);
+            return null;
+        }
+        return $data;
+    }
+
+    private function SpotifyImage(array $images): string
+    {
+        if (count($images) == 0) {
+            return '';
+        }
+        // kleinstes Bild mit mindestens 120 px, sonst das größte
+        usort($images, fn ($a, $b) => ($a['width'] ?? 0) <=> ($b['width'] ?? 0));
+        foreach ($images as $image) {
+            if (($image['width'] ?? 0) >= 120 || ($image['width'] ?? null) === null) {
+                return (string) $image['url'];
+            }
+        }
+        return (string) end($images)['url'];
+    }
+
+    private function SpotifyBrowse(string $key, string $query): array
+    {
+        if (!$this->SpotifyAvailable()) {
+            return ['error' => 'Keine Spotify-Instanz eingerichtet.'];
+        }
+        $parts = explode(':', $key);
+
+        if ($key === 'sp:root') {
+            return [
+                'title'     => 'Spotify',
+                'searchKey' => 'sp:search',
+                'items'     => [
+                    ['type' => 'link', 'text' => 'Meine Playlists', 'browseKey' => 'sp:playlists', 'icon' => 'list'],
+                    ['type' => 'link', 'text' => 'Gespeicherte Alben', 'browseKey' => 'sp:albums', 'icon' => 'album']
+                ]
+            ];
+        }
+
+        if ($parts[1] === 'playlists' || $parts[1] === 'albums') {
+            $offset = (int) ($parts[2] ?? 0);
+            $isAlbums = $parts[1] === 'albums';
+            $data = $this->SpotifyApi('GET', ($isAlbums ? '/me/albums' : '/me/playlists') . '?limit=50&offset=' . $offset);
+            if ($data === null) {
+                return ['error' => 'Spotify hat nicht geantwortet. Ist das Spotify-Modul verbunden?'];
+            }
+            $items = [];
+            foreach ($data['items'] ?? [] as $entry) {
+                $object = $isAlbums ? ($entry['album'] ?? []) : $entry;
+                if (empty($object['uri'])) {
+                    continue;
+                }
+                $items[] = $this->SpotifyItem($object);
+            }
+            return [
+                'title'     => $isAlbums ? 'Gespeicherte Alben' : 'Meine Playlists',
+                'searchKey' => 'sp:search',
+                'items'     => $items,
+                'nextKey'   => !empty($data['next']) ? 'sp:' . $parts[1] . ':' . ($offset + 50) : ''
+            ];
+        }
+
+        if ($parts[1] === 'pl' && isset($parts[2])) {
+            $offset = (int) ($parts[3] ?? 0);
+            $data = $this->SpotifyApi('GET', '/playlists/' . rawurlencode($parts[2]) . '/tracks?limit=50&offset=' . $offset);
+            if ($data === null) {
+                return ['error' => 'Playlist konnte nicht geladen werden.'];
+            }
+            $context = 'spotify:playlist:' . $parts[2];
+            $items = [['type' => 'audio', 'text' => 'Ganze Playlist abspielen', 'playURL' => 'sp:play:' . $context, 'icon' => 'play']];
+            foreach ($data['items'] ?? [] as $entry) {
+                $track = $entry['track'] ?? null;
+                if (!is_array($track) || empty($track['uri'])) {
+                    continue;
+                }
+                $items[] = $this->SpotifyTrackItem($track, $context);
+            }
+            return [
+                'title'   => 'Playlist',
+                'items'   => $items,
+                'nextKey' => !empty($data['next']) ? 'sp:pl:' . $parts[2] . ':' . ($offset + 50) : ''
+            ];
+        }
+
+        if ($parts[1] === 'album' && isset($parts[2])) {
+            $album = $this->SpotifyApi('GET', '/albums/' . rawurlencode($parts[2]));
+            if ($album === null) {
+                return ['error' => 'Album konnte nicht geladen werden.'];
+            }
+            $items = [['type' => 'audio', 'text' => 'Ganzes Album abspielen', 'playURL' => 'sp:play:' . $album['uri'], 'icon' => 'play']];
+            $image = $this->SpotifyImage($album['images'] ?? []);
+            foreach ($album['tracks']['items'] ?? [] as $track) {
+                $track['album'] = ['images' => [], 'image_url' => $image];
+                $items[] = $this->SpotifyTrackItem($track, $album['uri']);
+            }
+            return ['title' => (string) ($album['name'] ?? 'Album'), 'items' => $items];
+        }
+
+        if ($parts[1] === 'search') {
+            if ($query === '') {
+                return ['title' => 'Spotify-Suche', 'searchKey' => 'sp:search', 'items' => []];
+            }
+            $data = $this->SpotifyApi('GET', '/search?type=track,album,playlist,artist&limit=8&q=' . rawurlencode($query));
+            if ($data === null) {
+                return ['error' => 'Die Spotify-Suche ist fehlgeschlagen.'];
+            }
+            $items = [];
+            $sections = ['tracks' => 'Titel', 'artists' => 'Künstler', 'albums' => 'Alben', 'playlists' => 'Playlists'];
+            foreach ($sections as $section => $caption) {
+                $entries = array_filter($data[$section]['items'] ?? [], fn ($e) => is_array($e) && !empty($e['uri']));
+                if (count($entries) == 0) {
+                    continue;
+                }
+                $items[] = ['type' => 'section', 'text' => $caption];
+                foreach ($entries as $entry) {
+                    $items[] = $section === 'tracks' ? $this->SpotifyTrackItem($entry, '') : $this->SpotifyItem($entry);
+                }
+            }
+            return ['title' => 'Suche: ' . $query, 'searchKey' => 'sp:search', 'items' => $items];
+        }
+
+        return ['error' => 'Unbekannter Spotify-Eintrag.'];
+    }
+
+    private function SpotifyItem(array $object): array
+    {
+        $type = (string) ($object['type'] ?? '');
+        $text2 = '';
+        $browseKey = '';
+        if ($type === 'playlist') {
+            $text2 = trim(($object['owner']['display_name'] ?? '') . (isset($object['tracks']['total']) ? ' · ' . $object['tracks']['total'] . ' Titel' : ''), ' ·');
+            $browseKey = 'sp:pl:' . $object['id'];
+        } elseif ($type === 'album') {
+            $text2 = implode(', ', array_column($object['artists'] ?? [], 'name'));
+            $browseKey = 'sp:album:' . $object['id'];
+        } elseif ($type === 'artist') {
+            $text2 = 'Künstler';
+        }
+        return [
+            'type'      => $type,
+            'text'      => (string) ($object['name'] ?? ''),
+            'text2'     => $text2,
+            'image'     => $this->SpotifyImage($object['images'] ?? []),
+            'browseKey' => $browseKey,
+            'playURL'   => 'sp:play:' . $object['uri']
+        ];
+    }
+
+    private function SpotifyTrackItem(array $track, string $context): array
+    {
+        $image = $track['album']['image_url'] ?? $this->SpotifyImage($track['album']['images'] ?? []);
+        return [
+            'type'      => 'track',
+            'text'      => (string) ($track['name'] ?? ''),
+            'text2'     => implode(', ', array_column($track['artists'] ?? [], 'name')),
+            'image'     => (string) $image,
+            'browseKey' => '',
+            'playURL'   => 'sp:play:' . ($context !== '' ? $context . '|' . $track['uri'] : $track['uri'])
+        ];
+    }
+
+    /** Spielt eine Spotify-URI auf diesem Player (Spotify Connect). $spec = "kontextUri" oder "kontextUri|titelUri". */
+    private function SpotifyPlay(string $spec, string $nonce)
+    {
+        if (!$this->SpotifyAvailable()) {
+            return;
+        }
+        [$uri, $track] = array_pad(explode('|', $spec, 2), 2, '');
+
+        $deviceID = $this->FindSpotifyDevice();
+        if ($deviceID === '') {
+            $name = $this->GetSpotifyDeviceName();
+            $this->SendTile(['toast' => ['nonce' => $nonce, 'text' => 'Spotify kennt den Player „' . $name . '“ noch nicht. Wähle ihn einmal in der Spotify-App als Lautsprecher aus und versuche es dann erneut.']]);
+            return;
+        }
+
+        $body = strpos($uri, 'spotify:track:') === 0 ? ['uris' => [$uri]] : ['context_uri' => $uri];
+        if ($track !== '') {
+            $body['offset'] = ['uri' => $track];
+        }
+        $result = $this->SpotifyApi('PUT', '/me/player/play?device_id=' . rawurlencode($deviceID), json_encode($body));
+        if ($result === null) {
+            $this->SendTile(['toast' => ['nonce' => $nonce, 'text' => 'Spotify konnte die Wiedergabe nicht starten.']]);
+            return;
+        }
+        $this->WriteAttributeBoolean('AutoOff', false);
+        $this->SetTimerInterval('Update', 3000);
+    }
+
+    private function GetSpotifyDeviceName(): string
+    {
+        $name = trim($this->ReadPropertyString('SpotifyDevice'));
+        if ($name === '') {
+            $name = $this->GetBuffer('PlayerName');
+        }
+        return $name !== '' ? $name : IPS_GetName($this->InstanceID);
+    }
+
+    private function FindSpotifyDevice(): string
+    {
+        $data = $this->SpotifyApi('GET', '/me/player/devices');
+        if ($data === null) {
+            return '';
+        }
+        $wanted = mb_strtolower($this->GetSpotifyDeviceName());
+        $fallback = '';
+        foreach ($data['devices'] ?? [] as $device) {
+            $name = mb_strtolower((string) ($device['name'] ?? ''));
+            if ($name === $wanted) {
+                return (string) $device['id'];
+            }
+            if ($fallback === '' && $wanted !== '' && (strpos($name, $wanted) !== false || strpos($wanted, $name) !== false)) {
+                $fallback = (string) $device['id'];
+            }
+        }
+        return $fallback;
+    }
+
+    // ---------------------------------------------------------------------
     // Bewegungsmelder
     // ---------------------------------------------------------------------
 
@@ -1049,7 +1813,7 @@ class BluOSPlayer extends IPSModule
 
     private function StartMotionTimerIfNeeded()
     {
-        if (!$this->GetValue('Power')) {
+        if (!$this->GetValue('Power') || $this->IsMotionPaused()) {
             $this->SetTimerInterval('MotionOff', 0);
             return;
         }

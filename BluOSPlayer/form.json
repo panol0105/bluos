@@ -15,7 +15,7 @@
             "type": "ExpansionPanel",
             "caption": "Ein- und Ausschalten",
             "items": [
-                { "type": "NumberSpinner", "name": "DefaultPreset", "caption": "Favorit beim Einschalten (Preset-ID, 0 = letzte Quelle fortsetzen)", "minimum": 0, "maximum": 999 },
+                { "type": "Select", "name": "DefaultPreset", "caption": "Favorit beim Einschalten", "options": [ { "caption": "Keiner – letzte Quelle fortsetzen", "value": 0 } ] },
                 {
                     "type": "Select",
                     "name": "OffMode",
@@ -34,6 +34,41 @@
                         { "caption": "Ganze Gruppe stoppen", "value": 1 }
                     ]
                 }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Kachel: Favoriten-Auswahl",
+            "items": [
+                { "type": "Label", "caption": "Haken = Favorit erscheint auf der Kachel. Reihenfolge per Ziehen ändern. Optional einen kürzeren Namen für die Kachel eintragen." },
+                {
+                    "type": "List",
+                    "name": "TileFavorites",
+                    "caption": "Favoriten auf der Kachel",
+                    "rowCount": 10,
+                    "add": false,
+                    "delete": false,
+                    "changeOrder": true,
+                    "loadValuesFromConfiguration": false,
+                    "columns": [
+                        { "name": "Show", "caption": "Anzeigen", "width": "90px", "add": true, "edit": { "type": "CheckBox" } },
+                        { "name": "PresetID", "caption": "ID", "width": "60px", "add": 0, "save": true },
+                        { "name": "Name", "caption": "Name in der BluOS-App", "width": "auto", "add": "", "save": true },
+                        { "name": "Label", "caption": "Eigener Name auf der Kachel", "width": "260px", "add": "", "edit": { "type": "ValidationTextBox" } }
+                    ],
+                    "values": []
+                },
+                { "type": "CheckBox", "name": "ShowNewFavorites", "caption": "Neue Favoriten aus der BluOS-App automatisch auf der Kachel anzeigen" },
+                { "type": "Button", "caption": "Favoriten vom Player neu laden", "onClick": "BLUOS_ReloadFavoritesForm($id);" }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Spotify (optional)",
+            "items": [
+                { "type": "Label", "caption": "Benötigt das Symcon-Modul „Spotify“ (Module Store), verbunden mit deinem Spotify-Konto. Dann erscheinen in der Kachel unter „Musik“ deine Playlists, Alben und die Spotify-Suche." },
+                { "type": "SelectInstance", "name": "SpotifyInstance", "caption": "Spotify-Instanz" },
+                { "type": "ValidationTextBox", "name": "SpotifyDevice", "caption": "Name des Players in Spotify (leer = Name aus BluOS)" }
             ]
         },
         {
