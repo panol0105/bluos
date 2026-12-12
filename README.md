@@ -25,6 +25,9 @@ Jede Player-Instanz bringt eine eigene Kachel für die Kachel-Visualisierung mit
 - **Große, breite Kachel:** links der Player, rechts die Reiter „Favoriten“, „Musik“, „Liste“ und „Räume“.
 - **Hohe, schmale Kachel:** unten eine Symbolleiste mit Player, Favoriten, Musik, Liste und Räume.
 - **Flache Kachel:** Mini-Cover im Kopf, darunter Tasten und Lautstärke.
+- **Kleine Kacheln (z. B. iPhone 1×1 oder 2×1):** nur Status, Ein/Aus und Wiedergabetasten. Die volle Bedienung öffnest du über die Vergrößern-Taste von Symcon.
+
+Den Raumnamen zeigt Symcon als Kacheltitel an, die Kachel hält die von Symcon vorgegebenen Ränder für Titel und Vergrößern-Taste frei. Auf iPhone und iPad sind die Bedienflächen automatisch größer. Benötigt wird iOS/iPadOS 16.2 oder neuer.
 
 ### Kopfzeile
 
