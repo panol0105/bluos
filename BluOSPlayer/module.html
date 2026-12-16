@@ -102,6 +102,24 @@
     .fav .name { font-size: .8em; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
     .fav.active .img { outline-color: var(--c-accent); }
     .fav.active .name { color: var(--c-accent); font-weight: 600; }
+    .favbar { display: flex; gap: 8px; align-items: center; padding: 0 4px; flex-wrap: wrap; }
+    .favbar .sp { flex: 1; }
+    .pill { display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 16px; background: var(--c-soft); font-size: .84em; }
+    .pill.acc { background: color-mix(in srgb, var(--c-accent) 15%, transparent); color: var(--c-accent); font-weight: 600; }
+    .pill svg { font-size: 14px; }
+    .fsec { font-size: .74em; text-transform: uppercase; letter-spacing: .06em; color: var(--c-muted); padding: 6px 4px 0; }
+    .fav { position: relative; }
+    .fav .edit { display: none; position: absolute; z-index: 2; top: 4px; left: 4px; right: 4px; justify-content: space-between; gap: 4px; }
+    .editing .fav .edit { display: flex; }
+    .fav .edit span { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.55); color: #fff; font-size: 14px; }
+    .fav .edit span.del { background: var(--c-error); margin-left: auto; }
+    .editing .fav .img { filter: brightness(.85); }
+    .fav input.rename { width: 100%; box-sizing: border-box; border: 1px solid var(--c-line); border-radius: 6px; padding: 4px 6px; background: var(--c-card); font-size: max(16px, .8em); color: var(--c-text); }
+    .item .star { width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; color: var(--c-muted); font-size: 16px; flex: none; }
+    .item .star.on { color: #f2b01e; }
+    .item .star.on svg { fill: currentColor; }
+    .item .more { width: 30px; height: 34px; display: grid; place-items: center; color: var(--c-muted); font-size: 18px; flex: none; }
+    @media (pointer: coarse) { .item .star { width: 40px; height: 40px; } .item .more { width: 36px; height: 40px; } }
 
     /* Musik: Stöbern & Suchen */
     .mbar { display: flex; align-items: center; gap: 6px; min-height: 32px; flex: none; }
@@ -315,6 +333,8 @@
             </section>
 
             <section class="view favs">
+                <div id="favbar" class="favbar"></div>
+                <div id="myfavs"></div>
                 <div id="favgrid" class="grid"></div>
             </section>
 
@@ -384,7 +404,9 @@
     };
 
     let S = { rooms: [], presets: [] };
-    let IMG = { cover: '', presets: {} };
+    let IMG = { cover: '', presets: {}, favs: {} };
+    let favEdit = false;
+    let renaming = '';
     let received = 0;
     let volDragging = false;
     let roomDragging = false;
@@ -415,6 +437,7 @@
         const m = typeof data === 'string' ? JSON.parse(data) : data;
         if (m.cover !== undefined) IMG.cover = m.cover;
         if (m.presetImages !== undefined) IMG.presets = m.presetImages || {};
+        if (m.favImages !== undefined) IMG.favs = m.favImages || {};
         if (m.state !== undefined) { S = m.state; received = Date.now(); }
         if (m.browse !== undefined) { onBrowse(m.browse); return; }
         if (m.browseImages !== undefined) { onBrowseImages(m.browseImages); return; }
@@ -595,31 +618,118 @@
         p.classList.toggle('seek', !!S.canSeek);
     }
 
+    const ICON_STAR = '<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>';
+    const ICON_MORE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>';
+
+    function favTile(name, src, active, onTap) {
+        const b = document.createElement('button');
+        b.className = 'fav' + (active ? ' active' : '');
+        b.onclick = onTap;
+        const img = document.createElement('div');
+        img.className = 'img';
+        if (src) img.style.backgroundImage = 'url("' + src + '")';
+        else img.textContent = (name || '?').trim().charAt(0).toUpperCase();
+        const nm = document.createElement('div');
+        nm.className = 'name';
+        nm.textContent = name;
+        b.appendChild(img);
+        b.appendChild(nm);
+        return b;
+    }
+
     function renderPresets() {
+        if (renaming) return;   // Umbenennen nicht durch Aktualisierung unterbrechen
+        const favs = S.favorites || [];
+        const presets = S.presets || [];
+
+        // Leiste: aktuellen Sender speichern, Bearbeiten
+        const bar = $('favbar');
+        bar.innerHTML = '';
+        if (S.canSaveCurrent) {
+            const save = document.createElement('button');
+            save.className = 'pill acc';
+            save.innerHTML = ICON_STAR + '<span>Aktuellen Sender speichern</span>';
+            save.onclick = () => send('TileFavAddCurrent', true);
+            bar.appendChild(save);
+        }
+        bar.appendChild(Object.assign(document.createElement('span'), { className: 'sp' }));
+        if (favs.length) {
+            const ed = document.createElement('button');
+            ed.className = 'pill' + (favEdit ? ' acc' : '');
+            ed.textContent = favEdit ? 'Fertig' : 'Bearbeiten';
+            ed.onclick = () => { favEdit = !favEdit; renderPresets(); };
+            bar.appendChild(ed);
+        } else {
+            favEdit = false;
+        }
+        bar.style.display = bar.children.length > 1 ? '' : 'none';
+
+        // Meine Favoriten (Symcon)
+        const mine = $('myfavs');
+        mine.innerHTML = '';
+        if (favs.length) {
+            mine.insertAdjacentHTML('beforeend', '<div class="fsec">Meine Favoriten</div>');
+            const grid = document.createElement('div');
+            grid.className = 'grid' + (favEdit ? ' editing' : '');
+            favs.forEach((f, i) => {
+                const src = IMG.favs[f.id] || '';
+                const b = favTile(f.name, src, false, () => {
+                    if (favEdit) return;
+                    S.power = true; S.playback = 2; render();
+                    toast('▶ ' + f.name);
+                    send('TileFavPlay', f.id);
+                });
+                const edit = document.createElement('div');
+                edit.className = 'edit';
+                const mk = (cls, html, title, fn) => { const x = document.createElement('span'); x.className = cls; x.innerHTML = html; x.title = title; x.onclick = ev => { ev.stopPropagation(); fn(); }; return x; };
+                if (i > 0) edit.appendChild(mk('', '<svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg>', 'Nach vorne', () => send('TileFavMove', JSON.stringify({ id: f.id, delta: -1 }))));
+                if (i < favs.length - 1) edit.appendChild(mk('', '<svg viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>', 'Nach hinten', () => send('TileFavMove', JSON.stringify({ id: f.id, delta: 1 }))));
+                edit.appendChild(mk('del', '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>', 'Löschen', () => { S.favorites = favs.filter(x => x.id !== f.id); renderPresets(); send('TileFavDelete', f.id); }));
+                b.insertBefore(edit, b.firstChild);
+                if (favEdit) {
+                    const nm = b.querySelector('.name');
+                    nm.title = 'Antippen zum Umbenennen';
+                    nm.onclick = ev => {
+                        ev.stopPropagation();
+                        renaming = f.id;
+                        const input = document.createElement('input');
+                        input.className = 'rename';
+                        input.value = f.name;
+                        input.enterKeyHint = 'done';
+                        const done = () => {
+                            if (!renaming) return;
+                            renaming = '';
+                            const v = input.value.trim();
+                            if (v && v !== f.name) { f.name = v; send('TileFavRename', JSON.stringify({ id: f.id, name: v })); }
+                            renderPresets();
+                        };
+                        input.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); done(); } if (e.key === 'Escape') { renaming = ''; renderPresets(); } };
+                        input.onblur = done;
+                        input.onclick = e => e.stopPropagation();
+                        nm.replaceWith(input);
+                        input.focus();
+                        input.select();
+                    };
+                }
+                grid.appendChild(b);
+            });
+            mine.appendChild(grid);
+            if (favEdit) mine.insertAdjacentHTML('beforeend', '<div class="hint">Name antippen zum Umbenennen, Pfeile zum Verschieben.</div>');
+        }
+
+        // BluOS-Presets
         const grid = $('favgrid');
         grid.innerHTML = '';
-        if (!S.presets || S.presets.length === 0) {
-            grid.innerHTML = S.presetsTotal > 0
-                ? '<div class="hint">Keine Favoriten für die Kachel ausgewählt. Die Auswahl triffst du in den Einstellungen der Instanz unter „Kachel: Favoriten-Auswahl“.</div>'
-                : '<div class="hint">Keine Favoriten vorhanden. Favoriten (Presets) legst du in der BluOS-App an.</div>';
+        if (favs.length && presets.length) grid.insertAdjacentHTML('beforeend', '<div class="fsec" style="grid-column:1/-1">BluOS-Presets</div>');
+        if (presets.length === 0) {
+            if (!favs.length) {
+                grid.innerHTML = S.presetsTotal > 0
+                    ? '<div class="hint">Keine Favoriten für die Kachel ausgewählt. Die Auswahl triffst du in den Einstellungen der Instanz unter „Kachel: Favoriten-Auswahl“.</div>'
+                    : '<div class="hint">Noch keine Favoriten. Tippe unter „Musik“ auf den Stern ☆ neben einem Sender, Album oder einer Playlist, um ihn hier zu speichern. BluOS-Presets aus der BluOS-App erscheinen ebenfalls hier.</div>';
+            }
             return;
         }
-        S.presets.forEach(p => {
-            const b = document.createElement('button');
-            b.className = 'fav' + (S.power && S.preset === p.id ? ' active' : '');
-            b.onclick = () => tapPreset(p.id);
-            const img = document.createElement('div');
-            img.className = 'img';
-            const src = IMG.presets[p.id];
-            if (src) img.style.backgroundImage = 'url("' + src + '")';
-            else img.textContent = (p.name || '?').trim().charAt(0).toUpperCase();
-            const name = document.createElement('div');
-            name.className = 'name';
-            name.textContent = p.name;
-            b.appendChild(img);
-            b.appendChild(name);
-            grid.appendChild(b);
-        });
+        presets.forEach(p => grid.appendChild(favTile(p.name, IMG.presets[p.id], S.power && S.preset === p.id, () => tapPreset(p.id))));
     }
 
     function volumeRow(value, muted, onVolume, onMute) {
@@ -774,6 +884,11 @@
             thumb.className = 'thumb' + (item.type === 'artist' ? ' round' : '');
             const src = item.image || (item.imageKey ? browseImg[item.imageKey] : '');
             if (src) thumb.style.backgroundImage = 'url("' + src + '")';
+            else if (item.actionURL) {
+                const t = item.type || '';
+                thumb.innerHTML = t.indexOf('favourite') >= 0 ? ICON_STAR : t.indexOf('delete') >= 0 ? '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>' : t.indexOf('next') >= 0 || t === 'add-now' ? ICONS.play : ICONS.list;
+                thumb.style.color = 'var(--c-accent)';
+            }
             else thumb.innerHTML = ICONS[item.icon] || (item.inputType ? ICONS.input : (item.type === 'audio' ? ICONS.radio : ICONS.music));
             const txt = document.createElement('div');
             txt.className = 'txt';
@@ -782,6 +897,28 @@
             txt.querySelector('.t2').textContent = item.text2 || '';
             row.appendChild(thumb);
             row.appendChild(txt);
+            if (item.playURL && !item.actionURL) {
+                const isFav = (S.favorites || []).some(f => f.url === item.playURL);
+                const st = document.createElement('span');
+                st.className = 'star' + (isFav ? ' on' : '');
+                st.title = isFav ? 'Ist ein Favorit' : 'Als Favorit speichern';
+                st.innerHTML = ICON_STAR;
+                st.onclick = ev => {
+                    ev.stopPropagation();
+                    if (isFav) { toast('Ist schon ein Favorit.'); return; }
+                    st.classList.add('on');
+                    send('TileFavAdd', JSON.stringify({ name: item.text, text2: item.text2 || '', url: item.playURL, image: item.image || '', imageKey: item.imageKey || '' }));
+                };
+                row.appendChild(st);
+            }
+            if (item.contextMenuKey) {
+                const mo = document.createElement('span');
+                mo.className = 'more';
+                mo.title = 'Weitere Aktionen';
+                mo.innerHTML = ICON_MORE;
+                mo.onclick = ev => { ev.stopPropagation(); browse(item.contextMenuKey, '', item.text, false); };
+                row.appendChild(mo);
+            }
             if (item.browseKey && item.playURL) {
                 const pl = document.createElement('span');
                 pl.className = 'pl';
@@ -796,6 +933,11 @@
                 g.innerHTML = ICON_CHEVRON;
                 row.appendChild(g);
                 row.onclick = () => { $('mq').value = ''; browse(item.browseKey, '', item.text, false); };
+            } else if (item.actionURL) {
+                row.onclick = () => {
+                    toast('✓ ' + (item.text || 'Erledigt'));
+                    send('TileBrowsePlay', JSON.stringify({ url: item.actionURL, nonce: nonce() }));
+                };
             } else if (item.playURL) {
                 row.onclick = () => playItem(item, row);
             } else {

@@ -1,0 +1,67 @@
+{
+    "elements": [
+        {
+            "type": "ExpansionPanel",
+            "caption": "Verbindung",
+            "expanded": true,
+            "items": [
+                { "type": "ValidationTextBox", "name": "Host", "caption": "IP-Adresse des Receivers" },
+                { "type": "NumberSpinner", "name": "Port", "caption": "Port", "minimum": 1, "maximum": 65535 },
+                { "type": "NumberSpinner", "name": "MaxVolume", "caption": "Höchste erlaubte Lautstärke", "suffix": "dB", "digits": 1, "minimum": -80, "maximum": 19 },
+                { "type": "Label", "caption": "Die Verbindung läuft über eine Client-Socket-Instanz, die Symcon automatisch anlegt. IP und Port werden dorthin übernommen." }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Kopplung mit BluOS",
+            "expanded": true,
+            "items": [
+                { "type": "SelectInstance", "name": "BluOSInstance", "caption": "BluOS-Player-Instanz des Receivers" },
+                { "type": "Select", "name": "BluOSSource", "caption": "BluOS-Quelle am Receiver", "options": [ { "caption": "Automatisch (Quelle mit „BluOS“ im Namen)", "value": 0 } ] },
+                { "type": "CheckBox", "name": "AutoPowerOn", "caption": "Bei BluOS-Wiedergabe Receiver einschalten und auf die BluOS-Quelle umschalten" }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Klangmodus-Automatik",
+            "expanded": true,
+            "items": [
+                { "type": "Label", "caption": "Pro Quelle festlegen, welcher Klangmodus automatisch eingestellt wird: beim Umschalten auf die Quelle, beim Einschalten und bei Start der BluOS-Wiedergabe. Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo." },
+                {
+                    "type": "List",
+                    "name": "SourceModes",
+                    "caption": "Klangmodus je Quelle",
+                    "rowCount": 9,
+                    "add": false,
+                    "delete": false,
+                    "loadValuesFromConfiguration": false,
+                    "columns": [
+                        { "name": "Source", "caption": "Nr.", "width": "50px", "add": 0, "save": true },
+                        { "name": "Name", "caption": "Quelle", "width": "auto", "add": "" },
+                        { "name": "Mode", "caption": "Klangmodus", "width": "260px", "add": "", "edit": { "type": "Select", "options": [] } }
+                    ],
+                    "values": []
+                },
+                { "type": "CheckBox", "name": "ReapplyOnFormatChange", "caption": "Nach einem Wechsel des Audioformats erneut setzen (außer du hast den Modus selbst geändert)" },
+                { "type": "NumberSpinner", "name": "ModeDelay", "caption": "Verzögerung nach Quellwechsel", "suffix": "Sekunden", "minimum": 1, "maximum": 15 }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
+            "caption": "Zone 2",
+            "items": [
+                { "type": "CheckBox", "name": "Zone2", "caption": "Zone 2 anzeigen und steuern" }
+            ]
+        }
+    ],
+    "actions": [
+        { "type": "Button", "caption": "Status abfragen", "onClick": "NAD_RequestStatus($id);" },
+        { "type": "Button", "caption": "Klangmodus-Regel jetzt anwenden", "onClick": "NAD_ApplySourceMode($id);" },
+        { "type": "Button", "caption": "Netzwerk-Standby am Receiver aktivieren", "onClick": "if (NAD_EnableNetworkStandby($id)) { echo 'Gesendet. Der Receiver lässt sich jetzt auch im Standby über das Netzwerk einschalten.'; } else { echo 'Keine Verbindung zum Receiver. Bitte den Receiver einschalten und erneut versuchen.'; }" }
+    ],
+    "status": [
+        { "code": 102, "icon": "active", "caption": "Verbunden" },
+        { "code": 104, "icon": "inactive", "caption": "Bitte IP-Adresse eintragen" },
+        { "code": 201, "icon": "error", "caption": "Keine Verbindung zum Receiver (aus oder Netzwerk-Standby deaktiviert?)" }
+    ]
+}

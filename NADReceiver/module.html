@@ -1,0 +1,283 @@
+<style>
+    :root {
+        --c-text: var(--content-color, #1d2733);
+        --c-card: var(--card-color, #ffffff);
+        --c-accent: var(--accent-color, #1f7ae0);
+        --c-on-accent: var(--on-accent-color, #ffffff);
+        --c-muted: color-mix(in srgb, var(--c-text) 58%, transparent);
+        --c-soft: color-mix(in srgb, var(--c-text) 7%, transparent);
+        --c-softer: color-mix(in srgb, var(--c-text) 4%, transparent);
+        --c-line: color-mix(in srgb, var(--c-text) 12%, transparent);
+        --c-error: var(--error-color, #d6453d);
+    }
+    /* Ränder, Schriftgröße und Textfarbe des body setzt Symcon selbst */
+    html { height: 100%; }
+    body { overflow: hidden; color: var(--c-text); -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; }
+    button { font: inherit; color: inherit; background: none; border: 0; padding: 0; cursor: pointer; touch-action: manipulation; }
+    svg { width: 1em; height: 1em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+    #wrap { height: 100%; container-type: size; position: relative; }
+    #app { height: 100%; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+
+    header { display: flex; align-items: center; gap: 8px; min-height: 40px; flex: none; }
+    .sub { flex: 1; min-width: 0; font-size: .92em; color: var(--c-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .power { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; font-size: 18px; background: var(--c-soft); color: var(--c-muted); flex: none; transition: background .2s, color .2s; }
+    .on .power { background: var(--c-accent); color: var(--c-on-accent); }
+    .banner { display: none; border-radius: 8px; padding: 7px 10px; font-size: .85em; flex: none; }
+    .banner.show { display: block; }
+    .banner.err { background: color-mix(in srgb, var(--c-error) 14%, transparent); color: var(--c-error); }
+    .banner.warn { background: var(--c-soft); color: var(--c-muted); }
+
+    main { flex: 1; min-height: 0; padding: 3px; margin: -3px; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; display: flex; flex-direction: column; gap: 12px; }
+    .col { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    .card { background: var(--c-softer); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .off .card.dim { opacity: .5; }
+    .ctitle { font-size: .74em; text-transform: uppercase; letter-spacing: .06em; color: var(--c-muted); display: flex; justify-content: space-between; gap: 8px; }
+    .ctitle span + span { text-transform: none; letter-spacing: 0; }
+
+    /* Lautstärke */
+    .volrow { display: flex; align-items: center; gap: 12px; }
+    .round { width: 44px; height: 44px; border-radius: 50%; background: color-mix(in srgb, var(--c-text) 9%, var(--c-card)); box-shadow: 0 1px 3px rgba(0,0,0,.14); display: grid; place-items: center; font-size: 18px; flex: none; }
+    .round:active { background: var(--c-soft); }
+    .volval { flex: 1; text-align: center; font-size: 1.9em; font-weight: 600; font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+    .volval small { font-size: .45em; font-weight: 500; color: var(--c-muted); margin-left: 3px; }
+    .muted .volval { color: var(--c-muted); text-decoration: line-through; text-decoration-thickness: 2px; }
+    .mute.active { color: var(--c-error); }
+    .slider { display: flex; align-items: center; gap: 10px; }
+    input[type=range] { flex: 1; min-width: 0; -webkit-appearance: none; appearance: none; height: 6px; border-radius: 3px; background: linear-gradient(to right, var(--c-accent) var(--p, 0%), var(--c-soft) var(--p, 0%)); outline: none; margin: 0; touch-action: pan-y; }
+    input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+    input[type=range]::-moz-range-thumb { width: 20px; height: 20px; border: 0; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+    .muted input[type=range] { opacity: .45; }
+    .slider .lbl { font-size: .82em; color: var(--c-muted); width: 46px; }
+    .slider .val { font-size: .82em; color: var(--c-muted); width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
+    /* Auswahl-Chips (Quellen, Klangmodi) */
+    .chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 8px; }
+    .chips.modes { grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); }
+    .chip { padding: 10px 8px; border-radius: 10px; background: color-mix(in srgb, var(--c-text) 7%, var(--c-card)); box-shadow: 0 1px 2px rgba(0,0,0,.1); font-size: .86em; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-height: 40px; box-sizing: border-box; }
+    .chip.sel { background: var(--c-accent); color: var(--c-on-accent); font-weight: 600; box-shadow: none; }
+    .chip.rule:not(.sel) { outline: 1.5px dashed color-mix(in srgb, var(--c-accent) 70%, transparent); outline-offset: -1.5px; }
+    .seg { display: flex; background: var(--c-soft); border-radius: 10px; padding: 3px; gap: 3px; }
+    .seg button { flex: 1; padding: 8px 4px; border-radius: 8px; font-size: .86em; color: var(--c-muted); }
+    .seg button.sel { background: var(--c-card); color: var(--c-text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    .auto { font-size: .82em; color: var(--c-muted); display: flex; gap: 6px; align-items: flex-start; }
+    .auto svg { margin-top: 2px; color: var(--c-accent); }
+    .info { font-size: .82em; color: var(--c-muted); text-align: center; }
+    .zrow { display: flex; align-items: center; gap: 10px; }
+    .zrow .n { flex: 1; font-weight: 500; }
+    .sw { width: 44px; height: 26px; border-radius: 13px; background: var(--c-line); position: relative; flex: none; transition: background .2s; }
+    .sw::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgba(0,0,0,.25); transition: left .2s; }
+    .sw.on { background: var(--c-accent); }
+    .sw.on::after { left: 21px; }
+    .hidden { display: none !important; }
+
+    @media (pointer: coarse) {
+        .round { width: 50px; height: 50px; }
+        .power { width: 44px; height: 44px; }
+        .chip { min-height: 46px; }
+        .seg button { padding: 11px 4px; }
+        input[type=range] { height: 8px; border-radius: 4px; }
+        input[type=range]::-webkit-slider-thumb { width: 26px; height: 26px; }
+        input[type=range]::-moz-range-thumb { width: 26px; height: 26px; }
+    }
+    /* Breite Kachel: zwei Spalten */
+    @container (min-width: 620px) and (min-aspect-ratio: 6/7) {
+        main { display: grid; grid-template-columns: 1fr 1fr; align-items: start; column-gap: 16px; }
+    }
+    /* Kleine Kachel: nur Lautstärke */
+    @container (max-height: 260px) {
+        .card:not(.vol), .banner.warn, .info { display: none; }
+        .card.vol { background: none; padding: 0; }
+        .card.vol .ctitle, .card.vol .slider { display: none; }
+        main { justify-content: center; overflow: hidden; }
+    }
+    @container (max-width: 240px) {
+        .volval { font-size: 1.5em; }
+        .round { width: 38px; height: 38px; }
+    }
+</style>
+
+<div id="wrap">
+    <div id="app">
+        <header>
+            <div id="sub" class="sub"></div>
+            <button class="power" title="Ein/Aus" onclick="tapPower()"><svg viewBox="0 0 24 24"><path d="M12 3v8"/><path d="M6.4 6.6a8 8 0 1 0 11.2 0"/></svg></button>
+        </header>
+        <div id="bErr" class="banner err">Keine Verbindung zum Receiver. Ist er ganz aus oder ist „Steuerung im Standby“ deaktiviert?</div>
+        <div id="bStandby" class="banner warn">Hinweis: „Steuerung im Standby“ ist am Receiver aus. Aus dem Standby lässt er sich dann nicht über Symcon einschalten (Einstellungen der Instanz → „Netzwerk-Standby aktivieren“).</div>
+
+        <main>
+            <div class="col">
+                <div id="volcard" class="card vol dim">
+                    <div class="ctitle"><span>Lautstärke</span><span id="audio"></span></div>
+                    <div class="volrow">
+                        <button class="round" title="Leiser" onclick="step(-1)"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+                        <div class="volval"><span id="volv">–</span><small>dB</small></div>
+                        <button class="round" title="Lauter" onclick="step(1)"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+                    </div>
+                    <div class="slider">
+                        <button id="mute" class="round mute" title="Stumm" onclick="tapMute()"></button>
+                        <input id="vol" type="range" min="-80" max="0" step="0.5" oninput="volInput(this.value)" onchange="volChange(this.value)">
+                    </div>
+                </div>
+                <div class="card dim">
+                    <div class="ctitle"><span>Quelle</span></div>
+                    <div id="sources" class="chips"></div>
+                </div>
+                <div id="zone2" class="card hidden">
+                    <div class="zrow"><span class="n">Zone 2</span><button id="z2p" class="sw" title="Zone 2 ein/aus" onclick="send('Zone2Power', !S.zone2.power)"></button></div>
+                    <div id="z2body">
+                        <div id="z2sources" class="chips" style="margin-bottom:10px"></div>
+                        <div class="slider">
+                            <button id="z2m" class="round mute" title="Zone 2 stumm" onclick="send('Zone2Mute', !S.zone2.mute)"></button>
+                            <input id="z2vol" type="range" min="-80" max="0" step="0.5" oninput="z2Input(this.value)" onchange="send('Zone2Volume', parseFloat(this.value))">
+                            <span id="z2volv" class="val"></span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div class="col">
+                <div class="card dim">
+                    <div class="ctitle"><span>Klangmodus</span><span id="modeNow"></span></div>
+                    <div id="modes" class="chips modes"></div>
+                    <div id="auto" class="auto"></div>
+                </div>
+                <div class="card dim">
+                    <div class="ctitle"><span>Klang</span></div>
+                    <div class="seg" id="dirac"></div>
+                    <div class="slider"><span class="lbl">Bass</span><input id="bass" type="range" min="-10" max="10" step="1" oninput="tone('bass', this.value, false)" onchange="tone('Bass', this.value, true)"><span id="bassv" class="val"></span></div>
+                    <div class="slider"><span class="lbl">Höhen</span><input id="treble" type="range" min="-10" max="10" step="1" oninput="tone('treble', this.value, false)" onchange="tone('Treble', this.value, true)"><span id="treblev" class="val"></span></div>
+                </div>
+            </div>
+        </main>
+    </div>
+</div>
+
+<script>
+    const ICON_VOL = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M18.5 5.5a9 9 0 0 1 0 13"/></svg>';
+    const ICON_MUTE = '<svg viewBox="0 0 24 24"><path d="M11 5 6 9H3v6h3l5 4z"/><path d="m16 9 6 6"/><path d="m22 9-6 6"/></svg>';
+    const ICON_AUTO = '<svg viewBox="0 0 24 24"><path d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M5.6 18.4l2.1-2.1M16.3 7.7l2.1-2.1"/><circle cx="12" cy="12" r="3"/></svg>';
+    let S = { sources: [], modes: [] };
+    let dragging = false;
+
+    function $(id) { return document.getElementById(id); }
+    function send(ident, value) { if (typeof requestAction === 'function') requestAction(ident, value); }
+    function fmt(v) { v = Math.round(v * 2) / 2; return (v > 0 ? '+' : '') + (Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)).replace('.', ','); }
+
+    function handleMessage(data) {
+        const m = typeof data === 'string' ? JSON.parse(data) : data;
+        if (m.state) { S = m.state; if (!dragging) render(); }
+    }
+
+    function tapPower() { S.power = !S.power; render(); send('Power', S.power); }
+    function tapMute() { S.mute = !S.mute; render(); send('Mute', S.mute); }
+    function step(dir) { S.volume = Math.min(S.maxVolume, S.volume + dir * 0.5); render(); send('VolumeStep', dir); }
+    function volInput(v) { dragging = true; S.volume = parseFloat(v); renderVolume(); }
+    function volChange(v) { dragging = false; send('Volume', parseFloat(v)); }
+    function tone(key, v, commit) {
+        const lower = key.toLowerCase();
+        S[lower] = parseFloat(v);
+        $(lower + 'v').textContent = fmt(S[lower]) + ' dB';
+        $(lower).style.setProperty('--p', ((S[lower] + 10) / 20 * 100) + '%');
+        if (commit) send(key, parseFloat(v));
+    }
+    function z2Input(v) { $('z2volv').textContent = fmt(parseFloat(v)) + ' dB'; $('z2vol').style.setProperty('--p', ((parseFloat(v) + 80) / (S.maxVolume + 80) * 100) + '%'); }
+
+    function render() {
+        const app = $('app');
+        app.classList.toggle('on', !!S.power);
+        app.classList.toggle('off', !S.power);
+        $('bErr').classList.toggle('show', S.connected === false);
+        $('bStandby').classList.toggle('show', !!S.standbyOff && S.connected !== false);
+
+        const src = (S.sources || []).find(s => s.n === S.source);
+        const mode = (S.modes || []).find(x => x.v === S.mode);
+        $('sub').textContent = S.connected === false ? 'Nicht verbunden' : !S.power ? 'Aus' : [src ? src.name : '', mode ? mode.name : S.rawMode].filter(Boolean).join(' · ');
+        $('audio').textContent = S.power && S.audio ? S.audio : '';
+
+        renderVolume();
+
+        const sources = $('sources');
+        sources.innerHTML = '';
+        (S.sources || []).forEach(s => {
+            const b = document.createElement('button');
+            b.className = 'chip' + (s.n === S.source ? ' sel' : '');
+            b.textContent = s.name;
+            b.onclick = () => { S.source = s.n; render(); send('Source', s.n); };
+            sources.appendChild(b);
+        });
+        if (!(S.sources || []).length) sources.innerHTML = '<div class="info">Quellen werden geladen …</div>';
+
+        const modes = $('modes');
+        modes.innerHTML = '';
+        (S.modes || []).forEach(md => {
+            const b = document.createElement('button');
+            b.className = 'chip' + (md.v === S.mode ? ' sel' : '') + (md.name === S.rule ? ' rule' : '');
+            b.textContent = md.name;
+            b.onclick = () => { S.mode = md.v; S.manual = true; render(); send('ListeningMode', md.v); };
+            modes.appendChild(b);
+        });
+        $('modeNow').textContent = '';
+        const auto = $('auto');
+        if (S.rule) {
+            auto.innerHTML = ICON_AUTO + '<span></span>';
+            auto.querySelector('span').textContent = S.manual
+                ? 'Automatik für diese Quelle: ' + S.rule + ' (gerade von dir geändert, gilt wieder nach dem nächsten Quellwechsel)'
+                : 'Automatik für diese Quelle: ' + S.rule;
+        } else {
+            auto.innerHTML = '';
+        }
+
+        const dirac = $('dirac');
+        dirac.innerHTML = '';
+        ['Dirac aus', 'Filter 1', 'Filter 2', 'Filter 3'].forEach((label, i) => {
+            const b = document.createElement('button');
+            b.className = i === S.dirac ? 'sel' : '';
+            b.textContent = label;
+            b.onclick = () => { S.dirac = i; render(); send('Dirac', i); };
+            dirac.appendChild(b);
+        });
+        ['bass', 'treble'].forEach(k => { $(k).value = S[k] || 0; tone(k, S[k] || 0, false); });
+
+        const z = S.zone2;
+        $('zone2').classList.toggle('hidden', !z);
+        if (z) {
+            $('z2p').classList.toggle('on', !!z.power);
+            $('z2body').classList.toggle('hidden', !z.power);
+            const zs = $('z2sources');
+            zs.innerHTML = '';
+            (S.sources || []).forEach(s => {
+                const b = document.createElement('button');
+                b.className = 'chip' + (s.n === z.source ? ' sel' : '');
+                b.textContent = s.name;
+                b.onclick = () => { z.source = s.n; render(); send('Zone2Source', s.n); };
+                zs.appendChild(b);
+            });
+            $('z2vol').max = S.maxVolume;
+            $('z2vol').value = z.volume;
+            z2Input(z.volume);
+            $('z2m').innerHTML = z.mute ? ICON_MUTE : ICON_VOL;
+            $('z2m').classList.toggle('active', !!z.mute);
+        }
+    }
+
+    function renderVolume() {
+        const v = S.volume === undefined ? -40 : S.volume;
+        const slider = $('vol');
+        slider.max = S.maxVolume === undefined ? 0 : S.maxVolume;
+        if (!dragging) slider.value = v;
+        slider.style.setProperty('--p', ((v + 80) / (parseFloat(slider.max) + 80) * 100) + '%');
+        $('volv').textContent = S.power || S.volume !== undefined ? fmt(v) : '–';
+        $('mute').innerHTML = S.mute ? ICON_MUTE : ICON_VOL;
+        $('mute').classList.toggle('active', !!S.mute);
+        $('volcard').classList.toggle('muted', !!S.mute);
+    }
+
+    function fit() {
+        const cs = getComputedStyle(document.body);
+        const h = window.innerHeight - parseFloat(cs.marginTop || 0) - parseFloat(cs.marginBottom || 0);
+        $('wrap').style.height = Math.max(80, Math.floor(h)) + 'px';
+    }
+    window.addEventListener('resize', fit);
+    window.addEventListener('orientationchange', () => setTimeout(fit, 250));
+    fit();
+</script>

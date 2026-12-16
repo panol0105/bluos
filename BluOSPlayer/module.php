@@ -66,6 +66,7 @@ class BluOSPlayer extends IPSModule
         $this->RegisterAttributeString('Actions', '{}');       // skip/back-URLs bei Streams
         $this->RegisterAttributeBoolean('AutoOff', false);     // wurde durch Bewegungsmelder ausgeschaltet
         $this->RegisterAttributeInteger('MotionPausedUntil', 0); // Auto-Aus pausiert bis (Unix-Zeit)
+        $this->RegisterAttributeString('SymconFavorites', '[]');   // eigene Favoriten [{id, name, url, image, text2}]
 
         $this->RegisterTimer('Update', 0, 'BLUOS_Update($_IPS[\'TARGET\']);');
         $this->RegisterTimer('MotionOff', 0, 'BLUOS_MotionTimeout($_IPS[\'TARGET\']);');
@@ -81,7 +82,7 @@ class BluOSPlayer extends IPSModule
 
         // Profile nur entfernen, wenn die Instanz wirklich gelöscht wurde
         if (!IPS_InstanceExists($this->InstanceID)) {
-            foreach (['BLUOS.Presets.', 'BLUOS.Group.'] as $prefix) {
+            foreach (['BLUOS.Presets.', 'BLUOS.Group.', 'BLUOS.SymconFav.'] as $prefix) {
                 if (IPS_VariableProfileExists($prefix . $this->InstanceID)) {
                     IPS_DeleteVariableProfile($prefix . $this->InstanceID);
                 }
@@ -116,6 +117,9 @@ class BluOSPlayer extends IPSModule
 
         $this->RegisterVariableInteger('Preset', 'Favorit', 'BLUOS.Presets.' . $this->InstanceID, 50);
         $this->EnableAction('Preset');
+        $this->RegisterVariableInteger('SymconFavorite', 'Symcon-Favorit', 'BLUOS.SymconFav.' . $this->InstanceID, 55);
+        $this->EnableAction('SymconFavorite');
+        $this->UpdateFavoriteProfile();
 
         $this->RegisterVariableInteger('Group', 'Gruppe', 'BLUOS.Group.' . $this->InstanceID, 60);
         $this->EnableAction('Group');
@@ -289,6 +293,39 @@ class BluOSPlayer extends IPSModule
 
             case 'TileBrowse':
                 $this->TileBrowse(json_decode((string) $Value, true) ?: []);
+                break;
+
+            case 'SymconFavorite':
+                $favorites = $this->GetFavorites();
+                if (isset($favorites[(int) $Value - 1])) {
+                    $this->PlayFavorite($favorites[(int) $Value - 1]['id']);
+                }
+                break;
+
+            case 'TileFavAdd':
+                $this->TileFavoriteAdd(json_decode((string) $Value, true) ?: []);
+                break;
+
+            case 'TileFavAddCurrent':
+                $this->TileFavoriteAddCurrent();
+                break;
+
+            case 'TileFavPlay':
+                $this->PlayFavorite((string) $Value);
+                break;
+
+            case 'TileFavDelete':
+                $this->DeleteFavorite((string) $Value);
+                break;
+
+            case 'TileFavMove':
+                $data = json_decode((string) $Value, true) ?: [];
+                $this->MoveFavorite((string) ($data['id'] ?? ''), (int) ($data['delta'] ?? 0));
+                break;
+
+            case 'TileFavRename':
+                $data = json_decode((string) $Value, true) ?: [];
+                $this->RenameFavorite((string) ($data['id'] ?? ''), (string) ($data['name'] ?? ''));
                 break;
 
             case 'TileBrowsePlay':
@@ -673,7 +710,8 @@ class BluOSPlayer extends IPSModule
             'totlen'  => isset($xml->totlen) && !isset($xml->streamUrl) ? (int) $xml->totlen : 0,
             'canSeek' => isset($xml->canSeek) ? (int) $xml->canSeek == 1 : (isset($xml->totlen) && !isset($xml->streamUrl)),
             'song'    => isset($xml->song) ? (int) $xml->song : -1,
-            'stream'  => isset($xml->streamUrl)
+            'stream'  => isset($xml->streamUrl),
+            'streamUrl' => (string) $xml->streamUrl
         ]));
 
         if (isset($xml->repeat)) {
@@ -1046,7 +1084,8 @@ class BluOSPlayer extends IPSModule
         $initial = [
             'state'        => $this->BuildTileState(),
             'cover'        => $this->GetBuffer('TileCover'),
-            'presetImages' => json_decode($this->GetBuffer('TilePresetImages') ?: '{}')
+            'presetImages' => json_decode($this->GetBuffer('TilePresetImages') ?: '{}'),
+            'favImages'    => (object) $this->GetFavoriteImages()
         ];
         return file_get_contents(__DIR__ . '/module.html')
             . '<script>handleMessage(' . json_encode(json_encode($initial, JSON_INVALID_UTF8_SUBSTITUTE)) . ');</script>';
@@ -1145,7 +1184,9 @@ class BluOSPlayer extends IPSModule
             'motion'      => $this->ReadPropertyInteger('MotionVariable') > 0,
             'motionPausedUntil' => $this->IsMotionPaused() ? $this->ReadAttributeInteger('MotionPausedUntil') : 0,
             'sleepAt'     => $this->GetTimerInterval('SleepOff') > 0 ? (int) $this->GetBuffer('SleepAt') : 0,
-            'spotify'     => $this->SpotifyAvailable()
+            'spotify'     => $this->SpotifyAvailable(),
+            'favorites'   => array_map(fn ($f) => ['id' => $f['id'], 'name' => $f['name'], 'text2' => $f['text2'] ?? '', 'url' => $f['url']], $this->GetFavorites()),
+            'canSaveCurrent' => $this->GetCurrentFavoriteCandidate() !== null
         ];
     }
 
@@ -1195,6 +1236,194 @@ class BluOSPlayer extends IPSModule
             }
         }
         return 'data:' . $mime . ';base64,' . base64_encode($data);
+    }
+
+    // ---------------------------------------------------------------------
+    // Symcon-Favoriten (eigene Liste, unabhängig von den BluOS-Presets)
+    // ---------------------------------------------------------------------
+
+    /** Fügt einen Favoriten hinzu. URL = Abspiel-Pfad des Players (z. B. "/Play?url=...") oder "sp:play:spotify:..." */
+    public function AddFavorite(string $Name, string $URL, string $ImageURL)
+    {
+        $image = '';
+        if ($ImageURL !== '') {
+            $image = stripos($ImageURL, 'https://') === 0 ? $ImageURL : $this->ImageToDataURL($this->ResolveImageURL($ImageURL), 160);
+        }
+        return $this->StoreFavorite($Name, $URL, $image, '');
+    }
+
+    public function PlayFavorite(string $ID)
+    {
+        foreach ($this->GetFavorites() as $index => $favorite) {
+            if ($favorite['id'] === $ID) {
+                $this->SetValueIfChanged('SymconFavorite', $index + 1);
+                $this->TileBrowsePlay($favorite['url'], '');
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public function DeleteFavorite(string $ID)
+    {
+        $favorites = array_values(array_filter($this->GetFavorites(), fn ($f) => $f['id'] !== $ID));
+        $this->SaveFavorites($favorites);
+        return true;
+    }
+
+    public function RenameFavorite(string $ID, string $Name)
+    {
+        $Name = trim($Name);
+        if ($Name === '') {
+            return false;
+        }
+        $favorites = $this->GetFavorites();
+        foreach ($favorites as &$favorite) {
+            if ($favorite['id'] === $ID) {
+                $favorite['name'] = mb_substr($Name, 0, 80);
+            }
+        }
+        $this->SaveFavorites($favorites);
+        return true;
+    }
+
+    /** Verschiebt einen Favoriten um $Delta Plätze (-1 = nach vorne, 1 = nach hinten). */
+    public function MoveFavorite(string $ID, int $Delta)
+    {
+        $favorites = $this->GetFavorites();
+        foreach ($favorites as $index => $favorite) {
+            if ($favorite['id'] === $ID) {
+                $target = max(0, min(count($favorites) - 1, $index + $Delta));
+                array_splice($favorites, $index, 1);
+                array_splice($favorites, $target, 0, [$favorite]);
+                break;
+            }
+        }
+        $this->SaveFavorites($favorites);
+        return true;
+    }
+
+    /** Liefert die Symcon-Favoriten als JSON (ohne Bilder). */
+    public function GetFavoriteList()
+    {
+        return json_encode(array_map(fn ($f) => ['id' => $f['id'], 'name' => $f['name'], 'url' => $f['url']], $this->GetFavorites()));
+    }
+
+    private function GetFavorites(): array
+    {
+        $favorites = json_decode($this->ReadAttributeString('SymconFavorites'), true);
+        return is_array($favorites) ? $favorites : [];
+    }
+
+    private function SaveFavorites(array $favorites)
+    {
+        $this->WriteAttributeString('SymconFavorites', json_encode(array_values($favorites)));
+        $this->UpdateFavoriteProfile();
+        $this->SendTile(['favImages' => (object) $this->GetFavoriteImages()]);
+        $this->PushTile(true);
+    }
+
+    private function GetFavoriteImages(): array
+    {
+        $images = [];
+        foreach ($this->GetFavorites() as $favorite) {
+            if (!empty($favorite['image'])) {
+                $images[$favorite['id']] = $favorite['image'];
+            }
+        }
+        return $images;
+    }
+
+    private function StoreFavorite(string $name, string $url, string $image, string $text2): bool
+    {
+        $name = trim($name);
+        if ($name === '' || $url === '') {
+            return false;
+        }
+        $favorites = $this->GetFavorites();
+        foreach ($favorites as $favorite) {
+            if ($favorite['url'] === $url) {
+                return false; // schon vorhanden
+            }
+        }
+        if (count($favorites) >= 60) {
+            return false;
+        }
+        $favorites[] = ['id' => substr(md5($url . microtime()), 0, 10), 'name' => mb_substr($name, 0, 80), 'url' => $url, 'image' => $image, 'text2' => $text2];
+        $this->SaveFavorites($favorites);
+        return true;
+    }
+
+    private function TileFavoriteAdd(array $item)
+    {
+        $url = (string) ($item['url'] ?? '');
+        if ($url === '' || !($url[0] === '/' || strpos($url, 'sp:play:') === 0)) {
+            return;
+        }
+        $image = (string) ($item['image'] ?? '');
+        if ($image !== '' && stripos($image, 'https://') !== 0) {
+            $image = '';
+        }
+        if ($image === '' && !empty($item['imageKey'])) {
+            $image = $this->ImageToDataURL((string) $item['imageKey'], 160);
+        }
+        $added = $this->StoreFavorite((string) ($item['name'] ?? ''), $url, $image, (string) ($item['text2'] ?? ''));
+        $this->SendTile(['toast' => ['nonce' => '', 'text' => $added ? '★ „' . ($item['name'] ?? '') . '“ als Favorit gespeichert' : 'Ist schon ein Favorit.']]);
+    }
+
+    /** Laufenden Radiosender/Stream/Eingang als Favorit speichern. */
+    private function TileFavoriteAddCurrent()
+    {
+        $candidate = $this->GetCurrentFavoriteCandidate();
+        if ($candidate === null) {
+            $this->SendTile(['toast' => ['nonce' => '', 'text' => 'Nur Radiosender, Streams und Eingänge lassen sich direkt speichern. Alben und Playlists speicherst du mit dem Stern unter „Musik“.']]);
+            return;
+        }
+        $image = '';
+        $cover = @IPS_GetObjectIDByIdent('Cover', $this->InstanceID);
+        if ($cover !== false) {
+            $content = base64_decode((string) @IPS_GetMediaContent($cover));
+            if (strlen($content) > 100) {
+                $image = $this->ToDataURL($content, 160);
+            }
+        }
+        $added = $this->StoreFavorite($candidate['name'], $candidate['url'], $image, $candidate['text2']);
+        $this->SendTile(['toast' => ['nonce' => '', 'text' => $added ? '★ „' . $candidate['name'] . '“ als Favorit gespeichert' : 'Ist schon ein Favorit.']]);
+    }
+
+    private function GetCurrentFavoriteCandidate(): ?array
+    {
+        $progress = json_decode($this->GetBuffer('Progress') ?: '{}', true);
+        $stream = (string) ($progress['streamUrl'] ?? '');
+        if ($stream === '' || stripos($stream, 'spotify') === 0 || !$this->GetValue('Power')) {
+            return null;
+        }
+        $service = (string) $this->GetValue('Service');
+        $title = (string) $this->GetValue('Title');
+        // Bei Radio steht der Sendername meist in Titel oder Album/Info
+        $name = $title !== '' ? $title : (string) $this->GetValue('Album');
+        return ['name' => $name !== '' ? $name : $service, 'url' => '/Play?url=' . rawurlencode($stream), 'text2' => $service];
+    }
+
+    private function ImageToDataURL(string $url, int $size): string
+    {
+        $data = $this->Download($url);
+        return $data !== null ? $this->ToDataURL($data, $size) : '';
+    }
+
+    private function UpdateFavoriteProfile()
+    {
+        $profile = 'BLUOS.SymconFav.' . $this->InstanceID;
+        if (!IPS_VariableProfileExists($profile)) {
+            return;
+        }
+        foreach (IPS_GetVariableProfile($profile)['Associations'] as $association) {
+            IPS_SetVariableProfileAssociation($profile, $association['Value'], '', '', -1);
+        }
+        IPS_SetVariableProfileAssociation($profile, 0, '-', '', -1);
+        foreach ($this->GetFavorites() as $index => $favorite) {
+            IPS_SetVariableProfileAssociation($profile, $index + 1, $favorite['name'], '', -1);
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -1441,7 +1670,9 @@ class BluOSPlayer extends IPSModule
             'image'     => (string) $item['image'],
             'browseKey' => (string) $item['browseKey'],
             'playURL'   => $playURL,
-            'inputType' => (string) $item['inputType']
+            'inputType' => (string) $item['inputType'],
+            'contextMenuKey' => (string) $item['contextMenuKey'],
+            'actionURL' => (string) $item['actionURL']
         ];
     }
 
@@ -1914,7 +2145,7 @@ class BluOSPlayer extends IPSModule
 
     private function CreateProfiles()
     {
-        foreach (['BLUOS.Presets.' . $this->InstanceID => 'Star', 'BLUOS.Group.' . $this->InstanceID => 'Speaker'] as $name => $icon) {
+        foreach (['BLUOS.Presets.' . $this->InstanceID => 'Star', 'BLUOS.Group.' . $this->InstanceID => 'Speaker', 'BLUOS.SymconFav.' . $this->InstanceID => 'Star'] as $name => $icon) {
             if (!IPS_VariableProfileExists($name)) {
                 IPS_CreateVariableProfile($name, 1);
                 IPS_SetVariableProfileIcon($name, $icon);

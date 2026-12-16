@@ -1,6 +1,9 @@
-# BluOS-Player für IP-Symcon
+# BluOS-Player und NAD-Receiver für IP-Symcon
 
-Steuert Bluesound- und andere BluOS-Player (NAD, DALI, PSB, Monitor Audio …) direkt im lokalen Netz über die BluOS-Schnittstelle (HTTP, Port 11000). Es braucht weder Cloud noch Konto. Lege pro Player eine Instanz an.
+Die Bibliothek enthält zwei Module:
+
+- **BluOSPlayer**: steuert Bluesound- und andere BluOS-Player (NAD, DALI, PSB, Monitor Audio …) direkt im lokalen Netz über die BluOS-Schnittstelle (HTTP, Port 11000). Es braucht weder Cloud noch Konto. Lege pro Player eine Instanz an.
+- **NADReceiver**: steuert den Verstärkerteil eines NAD-AV-Receivers (z. B. T778) und stellt den Klangmodus je Quelle automatisch ein, etwa Enhanced Stereo bei BluOS. Siehe Abschnitt „NAD-Receiver“ weiter unten.
 
 Voraussetzung: Symcon ab 7.1 (eigene Kachel per HTML-SDK), ausgelegt für Symcon 9.x.
 
@@ -61,6 +64,18 @@ Danach erscheint unter „Musik“ ganz oben **Spotify** mit deinen Playlists, g
 ### Liste (Warteschlange)
 
 Zeigt die Titel der aktuellen Warteschlange, der laufende Titel ist markiert. Antippen springt zu diesem Titel. Die Liste aktualisiert sich bei jedem Titelwechsel.
+
+### Meine Favoriten (Symcon-Favoriten)
+
+BluOS-Presets lassen sich nur in der BluOS-App anlegen, das schreibt BluOS so vor. Deshalb hat das Modul zusätzlich eine eigene Favoritenliste:
+
+- **Unter „Musik“** steht neben jedem abspielbaren Eintrag ein **Stern ☆**: Radiosender, Alben, Playlists, Spotify-Playlists, Eingänge … Antippen speichert ihn mit Bild als Favorit.
+- **Unter „Favoriten“** speichert **„Aktuellen Sender speichern“** den gerade laufenden Radiosender, Stream oder Eingang. Bei Alben und Playlists aus der Warteschlange geht das nicht, die speicherst du über den Stern unter „Musik“.
+- Deine Favoriten erscheinen im Reiter „Favoriten“ unter **„Meine Favoriten“**, darunter folgen die BluOS-Presets.
+- **Bearbeiten:** Pfeile verschieben, ✕ löscht, Antippen des Namens benennt um.
+- Zusätzlich gibt es die Variable **„Symcon-Favorit“** (Auswahl startet den Favoriten) für Skripte, Ereignisse und Sprachassistenten.
+
+Über das **⋯-Menü** neben einem Eintrag unter „Musik“ erreichst du die Aktionen des jeweiligen Dienstes, z. B. „Zu Favoriten hinzufügen“ (Favorit beim Dienst selbst, etwa bei TIDAL oder Deezer), „Als Nächstes spielen“ oder „Ans Ende der Warteschlange“. Welche Aktionen es gibt, entscheidet der Dienst.
 
 ### Welche Favoriten auf der Kachel erscheinen
 
@@ -134,6 +149,12 @@ BLUOS_Seek(12345, 90);               // im Titel auf 1:30 springen
 BLUOS_PlayQueueItem(12345, 0);       // ersten Titel der Warteschlange spielen
 BLUOS_SetRepeat(12345, 1);           // 0 = aus, 1 = alle, 2 = Titel
 BLUOS_SetShuffle(12345, true);
+BLUOS_AddFavorite(12345, 'Radio Bob', '/Play?url=TuneIn%3As12345', '');  // Symcon-Favorit anlegen (Name, Abspiel-Pfad, Bild)
+echo BLUOS_GetFavoriteList(12345);   // Symcon-Favoriten als JSON (id, name, url)
+BLUOS_PlayFavorite(12345, 'a1b2c3d4e5');
+BLUOS_RenameFavorite(12345, 'a1b2c3d4e5', 'Bob');
+BLUOS_MoveFavorite(12345, 'a1b2c3d4e5', -1);
+BLUOS_DeleteFavorite(12345, 'a1b2c3d4e5');
 echo BLUOS_GetPresetList(12345);
 BLUOS_Update(12345);
 ```
@@ -148,3 +169,65 @@ BLUOS_Update(12345);
 - **Bilder in „Musik“:** Bilder aus dem Internet (https) lädt dein Gerät direkt, lokale Bilder vom Player und unverschlüsselte Senderlogos liefert das Modul verkleinert mit aus.
 - **Cover von Streamingdiensten:** Diese Cover lädt Symcon teilweise direkt aus dem Internet. Der Symcon-Server braucht dafür Internetzugang.
 - **Fehlersuche:** Öffne bei Problemen das Debug-Fenster der Instanz. Dort siehst du alle Anfragen und Antworten. Zum Test kannst du im Browser `http://<IP>:11000/Status` aufrufen.
+
+---
+
+# NAD-Receiver (Modul „NADReceiver“)
+
+Für NAD-AV-Receiver mit Netzwerkanschluss, z. B. **T778** (auch T777, T787, T758 V3 u. a. mit dem gleichen Protokoll). Gesteuert wird der Verstärkerteil: Ein/Aus, Quelle, Lautstärke, Stumm, Klangmodus, Dirac Live, Bass/Höhen und Zone 2. Den eingebauten BluOS-Teil des T778 steuerst du wie jeden anderen Player mit einer **BluOSPlayer**-Instanz.
+
+## Einrichtung
+
+1. **Steuerung im Standby am Receiver einschalten.** Sonst lässt sich der Receiver aus dem Standby nicht über das Netzwerk einschalten. Das geht am Gerät (Setup-Menü) oder nach dem ersten Verbinden über die Schaltfläche **„Netzwerk-Standby am Receiver aktivieren“** in der Instanz (Befehl `Main.ControlStandby=On`).
+2. **Instanz „NADReceiver“ anlegen.** Symcon legt automatisch einen **Client Socket** dazu an. Trage die IP-Adresse des Receivers ein, Port 23 ist voreingestellt. IP und Port übernimmt das Modul in den Client Socket.
+3. **Unter „Kopplung mit BluOS“** die BluOSPlayer-Instanz des T778 auswählen.
+4. **Optional unter „Klangmodus-Automatik“** pro Quelle einen Klangmodus festlegen.
+
+Die Quellennamen liest das Modul aus dem Receiver. Deaktivierte Quellen werden ausgeblendet.
+
+## Klangmodus-Automatik
+
+Pro Quelle legst du fest, welcher Klangmodus automatisch eingestellt wird. **Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo**. Die BluOS-Quelle erkennt das Modul am Namen, du kannst sie aber auch fest auswählen.
+
+Der Modus wird gesetzt:
+- beim Umschalten auf die Quelle (nach einer kurzen Verzögerung, Standard 2 Sekunden, damit der Receiver das Signal erkannt hat),
+- beim Einschalten des Receivers,
+- wenn die BluOS-Wiedergabe startet,
+- nach einem Wechsel des Audioformats (z. B. 44,1 → 96 kHz), weil der Receiver dabei oft auf seinen Standardmodus zurückspringt.
+
+**Ausnahme:** Änderst du den Klangmodus selbst (Kachel, Fernbedienung über Symcon), bleibt deine Wahl bis zum nächsten Quellwechsel bestehen.
+
+**BluOS-Wiedergabe schaltet ein und um:** Startet auf dem BluOS-Teil die Wiedergabe (App, Favorit, Spotify Connect …), schaltet das Modul den Receiver ein, wechselt auf die BluOS-Quelle und setzt Enhanced Stereo. Abschaltbar in der Instanz.
+
+## Kachel
+
+- **Kopf:** aktuelle Quelle und Klangmodus, Ein/Aus
+- **Lautstärke** in dB mit − / +, Regler und Stumm. Daneben das Audioformat, z. B. „PCM · 44.1 kHz · 2/0.0“.
+- **Quelle:** alle aktiven Quellen als Tasten
+- **Klangmodus:** alle Modi als Tasten. Der Modus der Automatik für die aktuelle Quelle ist gestrichelt umrandet.
+- **Klang:** Dirac Live (aus, Filter 1–3), Bass, Höhen
+- **Zone 2** (wenn aktiviert): ein/aus, Quelle, Lautstärke, Stumm
+
+Kleine Kacheln zeigen nur Ein/Aus und die Lautstärke.
+
+## Befehle für Skripte
+
+```php
+NAD_SetPower(23456, true);
+NAD_SetSource(23456, 1);
+NAD_SetVolume(23456, -32.5);             // dB, begrenzt auf „Höchste erlaubte Lautstärke“
+NAD_SetMute(23456, false);
+NAD_SetListeningMode(23456, 'EnhancedStereo');
+NAD_ApplySourceMode(23456);              // Automatik-Regel der aktuellen Quelle jetzt anwenden
+NAD_SendCommand(23456, 'Main.Sleep=30'); // beliebiger NAD-Befehl
+NAD_RequestStatus(23456);
+NAD_EnableNetworkStandby(23456);
+```
+
+Klangmodi im Protokoll: `None` (Stereo ohne Bearbeitung), `EnhancedStereo`, `StereoDownmix`, `AnalogBypass`, `EARS`, `DolbySurround`, `NeuralX`, `ProLogic`, `PLIIMovie`, `PLIIMusic`, `SurroundEX`, `NEO6Cinema`, `NEO6Music`. Welche davon dein Receiver anbietet, hängt von Modell, Firmware und Eingangssignal ab. Nicht unterstützte Modi ignoriert der Receiver.
+
+## Hinweise
+
+- **Receiver ganz aus:** Ist „Steuerung im Standby“ aus, schließt der Receiver im Standby die Netzwerkverbindung. Die Instanz zeigt dann „Keine Verbindung“. Schaltet er sich wieder ein (z. B. weil BluOS-Wiedergabe startet), verbindet sich das Modul automatisch neu und setzt den Klangmodus.
+- **Nur eine Verbindung:** Manche NAD-Receiver erlauben nur eine Telnet-Verbindung gleichzeitig. Läuft parallel eine andere Steuerung (z. B. Home Assistant) auf Port 23, kann eine von beiden die Verbindung verlieren.
+- **Fehlersuche:** Das Debug-Fenster der Instanz zeigt jeden gesendeten Befehl und jede Rückmeldung des Receivers.
