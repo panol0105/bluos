@@ -23,14 +23,14 @@
         },
         {
             "type": "ExpansionPanel",
-            "caption": "Klangmodus-Automatik",
+            "caption": "Automatik: Klangmodus und Dirac je Quelle",
             "expanded": true,
             "items": [
-                { "type": "Label", "caption": "Pro Quelle festlegen, welcher Klangmodus automatisch eingestellt wird: beim Umschalten auf die Quelle, beim Einschalten und bei Start der BluOS-Wiedergabe. Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo." },
+                { "type": "Label", "caption": "Pro Quelle festlegen, welcher Klangmodus und welcher Dirac-Live-Filter automatisch eingestellt werden: beim Umschalten auf die Quelle, beim Einschalten und bei Start der BluOS-Wiedergabe. Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo, Dirac unverändert. Tipp: In der Kachel lässt sich die aktuelle Einstellung mit „Für diese Quelle merken“ übernehmen." },
                 {
                     "type": "List",
                     "name": "SourceModes",
-                    "caption": "Klangmodus je Quelle",
+                    "caption": "Regeln je Quelle",
                     "rowCount": 9,
                     "add": false,
                     "delete": false,
@@ -38,7 +38,14 @@
                     "columns": [
                         { "name": "Source", "caption": "Nr.", "width": "50px", "add": 0, "save": true },
                         { "name": "Name", "caption": "Quelle", "width": "auto", "add": "" },
-                        { "name": "Mode", "caption": "Klangmodus", "width": "260px", "add": "", "edit": { "type": "Select", "options": [] } }
+                        { "name": "Mode", "caption": "Klangmodus", "width": "240px", "add": "", "edit": { "type": "Select", "options": [] } },
+                        { "name": "Dirac", "caption": "Dirac Live", "width": "180px", "add": -1, "edit": { "type": "Select", "options": [
+                            { "caption": "– nicht ändern –", "value": -1 },
+                            { "caption": "Aus", "value": 0 },
+                            { "caption": "Filter 1", "value": 1 },
+                            { "caption": "Filter 2", "value": 2 },
+                            { "caption": "Filter 3", "value": 3 }
+                        ] } }
                     ],
                     "values": []
                 },

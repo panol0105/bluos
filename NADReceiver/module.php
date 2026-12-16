@@ -220,8 +220,11 @@ class NADReceiver extends IPSModule
                 }
                 break;
             case 'Dirac':
-                $this->Send('Main.Dirac=' . max(0, min(3, (int) $Value)));
-                $this->SetValue('Dirac', max(0, min(3, (int) $Value)));
+                $this->SetDirac((int) $Value);
+                break;
+            case 'TileSaveRule':
+                $mode = self::MODES[(int) $this->GetValue('ListeningMode')][0] ?? '';
+                $this->SetSourceRule((int) $this->GetValue('Source'), $mode, (int) $this->GetValue('Dirac'));
                 break;
             case 'Bass':
             case 'Treble':
@@ -324,7 +327,7 @@ class NADReceiver extends IPSModule
         return $this->Send('Main.ControlStandby=On');
     }
 
-    /** Wendet die Klangmodus-Regel der aktuellen Quelle an (wird automatisch aufgerufen). */
+    /** Wendet die Regel der aktuellen Quelle an: Klangmodus und Dirac-Filter (wird automatisch aufgerufen). */
     public function ApplySourceMode()
     {
         $this->SetTimerInterval('ApplyMode', 0);
@@ -332,16 +335,57 @@ class NADReceiver extends IPSModule
             return false;
         }
         $source = (int) $this->GetValue('Source');
-        $mode = $this->GetRuleForSource($source);
-        if ($mode === '') {
+        $rule = $this->GetRuleForSource($source);
+        $applied = false;
+
+        if ($rule['mode'] !== '' && $this->GetBuffer('ManualModeSource') !== (string) $source) {
+            $current = self::MODES[$this->GetValue('ListeningMode')][0] ?? $this->GetBuffer('RawMode');
+            if ($current !== $rule['mode']) {
+                $this->SendDebug('Automatik', 'Quelle ' . $source . ' → Klangmodus ' . $rule['mode'], 0);
+                $this->Send('Main.ListeningMode=' . $rule['mode']);
+            }
+            $applied = true;
+        }
+        if ($rule['dirac'] >= 0 && $this->GetBuffer('ManualDiracSource') !== (string) $source) {
+            if ((int) $this->GetValue('Dirac') !== $rule['dirac']) {
+                $this->SendDebug('Automatik', 'Quelle ' . $source . ' → Dirac ' . ($rule['dirac'] == 0 ? 'aus' : 'Filter ' . $rule['dirac']), 0);
+                $this->Send('Main.Dirac=' . $rule['dirac']);
+            }
+            $applied = true;
+        }
+        return $applied;
+    }
+
+    /** Dirac-Filter setzen (0 = aus, 1–3 = Filter). Gilt als manuelle Wahl für die aktuelle Quelle. */
+    public function SetDirac(int $Filter)
+    {
+        $Filter = max(0, min(3, $Filter));
+        $this->SetBuffer('ManualDiracSource', (string) $this->GetValue('Source'));
+        $this->Send('Main.Dirac=' . $Filter);
+        $this->SetValue('Dirac', $Filter);
+    }
+
+    /**
+     * Automatik-Regel für eine Quelle setzen und speichern.
+     * $Mode: Klangmodus wie "EnhancedStereo" oder "" (nicht ändern), $Dirac: 0–3 oder -1 (nicht ändern).
+     */
+    public function SetSourceRule(int $Source, string $Mode, int $Dirac)
+    {
+        if ($Source <= 0) {
             return false;
         }
-        $current = self::MODES[$this->GetValue('ListeningMode')][0] ?? $this->GetBuffer('RawMode');
-        if ($current === $mode) {
-            return true;
+        $rules = $this->GetModeRows();
+        $rules[$Source] = ['mode' => $Mode, 'dirac' => max(-1, min(3, $Dirac))];
+        $rows = [];
+        foreach ($rules as $number => $rule) {
+            $rows[] = ['Source' => $number, 'Mode' => $rule['mode'], 'Dirac' => $rule['dirac']];
         }
-        $this->SendDebug('Automatik', 'Quelle ' . $source . ' → Klangmodus ' . $mode, 0);
-        $this->Send('Main.ListeningMode=' . $mode);
+        IPS_SetProperty($this->InstanceID, 'SourceModes', json_encode($rows));
+        IPS_ApplyChanges($this->InstanceID);
+        // Neue Regel gilt sofort, eigene Wahl ist damit "übernommen"
+        $this->SetBuffer('ManualModeSource', '');
+        $this->SetBuffer('ManualDiracSource', '');
+        $this->PushTile();
         return true;
     }
 
@@ -410,6 +454,7 @@ class NADReceiver extends IPSModule
                 $this->SetValue('Source', $source);
                 if ($changed) {
                     $this->SetBuffer('ManualModeSource', '');
+                    $this->SetBuffer('ManualDiracSource', '');
                     $this->ScheduleModeApply(false);
                 }
                 break;
@@ -478,8 +523,15 @@ class NADReceiver extends IPSModule
      */
     private function ScheduleModeApply(bool $formatChange, int $extraDelay = 0)
     {
-        if ($formatChange && $this->GetBuffer('ManualModeSource') === (string) $this->GetValue('Source')) {
-            return;
+        if ($formatChange) {
+            // Nur planen, wenn es für diese Quelle noch etwas automatisch zu setzen gibt
+            $source = (string) $this->GetValue('Source');
+            $rule = $this->GetRuleForSource((int) $source);
+            $needMode = $rule['mode'] !== '' && $this->GetBuffer('ManualModeSource') !== $source;
+            $needDirac = $rule['dirac'] >= 0 && $this->GetBuffer('ManualDiracSource') !== $source;
+            if (!$needMode && !$needDirac) {
+                return;
+            }
         }
         $delay = max(1, $this->ReadPropertyInteger('ModeDelay')) + $extraDelay;
         $this->SetTimerInterval('ApplyMode', $delay * 1000);
@@ -516,27 +568,37 @@ class NADReceiver extends IPSModule
         return 0;
     }
 
-    /** Regeln aus der Einstellung; ohne gespeicherte Regeln gilt: BluOS → Enhanced Stereo. */
+    /**
+     * Regeln aus der Einstellung: [Quelle => ['mode' => 'EnhancedStereo'|'', 'dirac' => 0..3|-1]].
+     * Ohne gespeicherte Regeln gilt: BluOS → Enhanced Stereo, Dirac unverändert.
+     */
     private function GetModeRows(): array
     {
         $saved = json_decode($this->ReadPropertyString('SourceModes'), true);
         $rules = [];
         if (is_array($saved) && count($saved) > 0) {
             foreach ($saved as $row) {
-                $rules[(int) ($row['Source'] ?? 0)] = (string) ($row['Mode'] ?? '');
+                $source = (int) ($row['Source'] ?? 0);
+                if ($source > 0) {
+                    $rules[$source] = [
+                        'mode'  => (string) ($row['Mode'] ?? ''),
+                        'dirac' => isset($row['Dirac']) && $row['Dirac'] !== '' ? (int) $row['Dirac'] : -1
+                    ];
+                }
             }
+            ksort($rules);
             return $rules;
         }
         $bluos = $this->GetBluOSSource();
         if ($bluos > 0) {
-            $rules[$bluos] = 'EnhancedStereo';
+            $rules[$bluos] = ['mode' => 'EnhancedStereo', 'dirac' => -1];
         }
         return $rules;
     }
 
-    private function GetRuleForSource(int $source): string
+    private function GetRuleForSource(int $source): array
     {
-        return $this->GetModeRows()[$source] ?? '';
+        return $this->GetModeRows()[$source] ?? ['mode' => '', 'dirac' => -1];
     }
 
     // ---------------------------------------------------------------------
@@ -556,12 +618,12 @@ class NADReceiver extends IPSModule
             if (isset($enabled[$number]) && !$enabled[$number]) {
                 continue;
             }
-            $rows[] = ['Source' => (int) $number, 'Name' => $number . ': ' . $name, 'Mode' => $rules[(int) $number] ?? ''];
+            $rows[] = ['Source' => (int) $number, 'Name' => $number . ': ' . $name, 'Mode' => $rules[(int) $number]['mode'] ?? '', 'Dirac' => $rules[(int) $number]['dirac'] ?? -1];
             $options[] = ['caption' => $number . ': ' . $name, 'value' => (int) $number];
         }
         if (count($rows) == 0) {
-            foreach ($rules as $number => $mode) {
-                $rows[] = ['Source' => $number, 'Name' => 'Quelle ' . $number, 'Mode' => $mode];
+            foreach ($rules as $number => $rule) {
+                $rows[] = ['Source' => $number, 'Name' => 'Quelle ' . $number, 'Mode' => $rule['mode'], 'Dirac' => $rule['dirac']];
             }
         }
 
@@ -640,8 +702,11 @@ class NADReceiver extends IPSModule
             'mode'       => (int) $this->GetValue('ListeningMode'),
             'rawMode'    => $this->GetBuffer('RawMode'),
             'modes'      => $modes,
-            'rule'       => $rule !== '' ? (self::MODES[$this->ModeIndex($rule) ?? -1][1] ?? $rule) : '',
+            'rule'       => $rule['mode'] !== '' ? (self::MODES[$this->ModeIndex($rule['mode']) ?? -1][1] ?? $rule['mode']) : '',
+            'ruleDirac'  => $rule['dirac'],
             'manual'     => $this->GetBuffer('ManualModeSource') === (string) $source,
+            'manualDirac' => $this->GetBuffer('ManualDiracSource') === (string) $source,
+            'sourceName' => (string) ($names[(string) $source] ?? ''),
             'dirac'      => (int) $this->GetValue('Dirac'),
             'bass'       => (float) $this->GetValue('Bass'),
             'treble'     => (float) $this->GetValue('Treble'),

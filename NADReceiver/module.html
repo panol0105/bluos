@@ -59,6 +59,9 @@
     .seg { display: flex; background: var(--c-soft); border-radius: 10px; padding: 3px; gap: 3px; }
     .seg button { flex: 1; padding: 8px 4px; border-radius: 8px; font-size: .86em; color: var(--c-muted); }
     .seg button.sel { background: var(--c-card); color: var(--c-text); font-weight: 600; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+    .seg button.rule:not(.sel) { outline: 1.5px dashed color-mix(in srgb, var(--c-accent) 70%, transparent); outline-offset: -1.5px; }
+    .saverule { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 16px; background: color-mix(in srgb, var(--c-accent) 15%, transparent); color: var(--c-accent); font-size: .84em; font-weight: 600; }
+    .saverule svg { font-size: 14px; }
     .auto { font-size: .82em; color: var(--c-muted); display: flex; gap: 6px; align-items: flex-start; }
     .auto svg { margin-top: 2px; color: var(--c-accent); }
     .info { font-size: .82em; color: var(--c-muted); text-align: center; }
@@ -140,6 +143,7 @@
                     <div class="ctitle"><span>Klangmodus</span><span id="modeNow"></span></div>
                     <div id="modes" class="chips modes"></div>
                     <div id="auto" class="auto"></div>
+                    <button id="saverule" class="saverule hidden" onclick="saveRule()"><svg viewBox="0 0 24 24"><path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3"/><path d="M8 14h8v7H8z"/></svg><span></span></button>
                 </div>
                 <div class="card dim">
                     <div class="ctitle"><span>Klang</span></div>
@@ -168,6 +172,12 @@
         if (m.state) { S = m.state; if (!dragging) render(); }
     }
 
+    function saveRule() {
+        S.rule = ((S.modes || []).find(x => x.v === S.mode) || {}).name || S.rule;
+        S.ruleDirac = S.dirac; S.manual = false; S.manualDirac = false;
+        render();
+        send('TileSaveRule', true);
+    }
     function tapPower() { S.power = !S.power; render(); send('Power', S.power); }
     function tapMute() { S.mute = !S.mute; render(); send('Mute', S.mute); }
     function step(dir) { S.volume = Math.min(S.maxVolume, S.volume + dir * 0.5); render(); send('VolumeStep', dir); }
@@ -218,22 +228,30 @@
         });
         $('modeNow').textContent = '';
         const auto = $('auto');
-        if (S.rule) {
+        const parts = [];
+        if (S.rule) parts.push(S.rule);
+        if (S.ruleDirac >= 0) parts.push(S.ruleDirac === 0 ? 'Dirac aus' : 'Dirac Filter ' + S.ruleDirac);
+        if (parts.length) {
             auto.innerHTML = ICON_AUTO + '<span></span>';
-            auto.querySelector('span').textContent = S.manual
-                ? 'Automatik für diese Quelle: ' + S.rule + ' (gerade von dir geändert, gilt wieder nach dem nächsten Quellwechsel)'
-                : 'Automatik für diese Quelle: ' + S.rule;
+            auto.querySelector('span').textContent = 'Automatik für ' + (S.sourceName || 'diese Quelle') + ': ' + parts.join(' · ')
+                + ((S.manual && S.rule) || (S.manualDirac && S.ruleDirac >= 0) ? ' (gerade von dir geändert, gilt wieder nach dem nächsten Quellwechsel)' : '');
         } else {
             auto.innerHTML = '';
         }
+        // „Für diese Quelle merken“, wenn die aktuelle Einstellung von der Regel abweicht
+        const curMode = (S.modes || []).find(x => x.v === S.mode);
+        const differs = S.power && S.source > 0 && curMode && (curMode.name !== S.rule || S.dirac !== S.ruleDirac);
+        const sr = $('saverule');
+        sr.classList.toggle('hidden', !differs);
+        if (differs) sr.querySelector('span').textContent = 'Für ' + (S.sourceName || 'diese Quelle') + ' merken: ' + curMode.name + ' · ' + (S.dirac === 0 ? 'Dirac aus' : 'Filter ' + S.dirac);
 
         const dirac = $('dirac');
         dirac.innerHTML = '';
         ['Dirac aus', 'Filter 1', 'Filter 2', 'Filter 3'].forEach((label, i) => {
             const b = document.createElement('button');
-            b.className = i === S.dirac ? 'sel' : '';
+            b.className = (i === S.dirac ? 'sel' : '') + (i === S.ruleDirac ? ' rule' : '');
             b.textContent = label;
-            b.onclick = () => { S.dirac = i; render(); send('Dirac', i); };
+            b.onclick = () => { S.dirac = i; S.manualDirac = true; render(); send('Dirac', i); };
             dirac.appendChild(b);
         });
         ['bass', 'treble'].forEach(k => { $(k).value = S[k] || 0; tone(k, S[k] || 0, false); });

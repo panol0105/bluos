@@ -181,31 +181,35 @@ Für NAD-AV-Receiver mit Netzwerkanschluss, z. B. **T778** (auch T777, T787, T75
 1. **Steuerung im Standby am Receiver einschalten.** Sonst lässt sich der Receiver aus dem Standby nicht über das Netzwerk einschalten. Das geht am Gerät (Setup-Menü) oder nach dem ersten Verbinden über die Schaltfläche **„Netzwerk-Standby am Receiver aktivieren“** in der Instanz (Befehl `Main.ControlStandby=On`).
 2. **Instanz „NADReceiver“ anlegen.** Symcon legt automatisch einen **Client Socket** dazu an. Trage die IP-Adresse des Receivers ein, Port 23 ist voreingestellt. IP und Port übernimmt das Modul in den Client Socket.
 3. **Unter „Kopplung mit BluOS“** die BluOSPlayer-Instanz des T778 auswählen.
-4. **Optional unter „Klangmodus-Automatik“** pro Quelle einen Klangmodus festlegen.
+4. **Optional unter „Automatik: Klangmodus und Dirac je Quelle“** pro Quelle Klangmodus und Dirac-Filter festlegen.
 
 Die Quellennamen liest das Modul aus dem Receiver. Deaktivierte Quellen werden ausgeblendet.
 
-## Klangmodus-Automatik
+## Automatik: Klangmodus und Dirac je Quelle
 
-Pro Quelle legst du fest, welcher Klangmodus automatisch eingestellt wird. **Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo**. Die BluOS-Quelle erkennt das Modul am Namen, du kannst sie aber auch fest auswählen.
+Pro Quelle legst du fest, welcher **Klangmodus** und welcher **Dirac-Live-Filter** (aus, Filter 1–3 oder „nicht ändern“) automatisch eingestellt werden. Beispiel: BluOS → Enhanced Stereo mit Dirac Filter 2, TV → Dolby Surround mit Filter 1, Plattenspieler → Stereo ohne Dirac. **Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo, Dirac unverändert.** Die BluOS-Quelle erkennt das Modul am Namen, du kannst sie aber auch fest auswählen.
 
-Der Modus wird gesetzt:
+Einstellen geht auf zwei Wegen:
+- in den Einstellungen der Instanz in der Liste „Regeln je Quelle“ (Spalten „Klangmodus“ und „Dirac Live“), oder
+- direkt in der Kachel: Klangmodus und Dirac-Filter wählen, dann **„Für BluOS merken“** antippen. Die Taste erscheint, sobald die aktuelle Einstellung von der gespeicherten Regel abweicht.
+
+Klangmodus und Dirac werden gesetzt:
 - beim Umschalten auf die Quelle (nach einer kurzen Verzögerung, Standard 2 Sekunden, damit der Receiver das Signal erkannt hat),
 - beim Einschalten des Receivers,
 - wenn die BluOS-Wiedergabe startet,
 - nach einem Wechsel des Audioformats (z. B. 44,1 → 96 kHz), weil der Receiver dabei oft auf seinen Standardmodus zurückspringt.
 
-**Ausnahme:** Änderst du den Klangmodus selbst (Kachel, Fernbedienung über Symcon), bleibt deine Wahl bis zum nächsten Quellwechsel bestehen.
+**Ausnahme:** Änderst du Klangmodus oder Dirac-Filter selbst über Symcon, bleibt deine Wahl bis zum nächsten Quellwechsel bestehen.
 
-**BluOS-Wiedergabe schaltet ein und um:** Startet auf dem BluOS-Teil die Wiedergabe (App, Favorit, Spotify Connect …), schaltet das Modul den Receiver ein, wechselt auf die BluOS-Quelle und setzt Enhanced Stereo. Abschaltbar in der Instanz.
+**BluOS-Wiedergabe schaltet ein und um:** Startet auf dem BluOS-Teil die Wiedergabe (App, Favorit, Spotify Connect …), schaltet das Modul den Receiver ein, wechselt auf die BluOS-Quelle und setzt Klangmodus und Dirac-Filter der BluOS-Regel. Abschaltbar in der Instanz.
 
 ## Kachel
 
 - **Kopf:** aktuelle Quelle und Klangmodus, Ein/Aus
 - **Lautstärke** in dB mit − / +, Regler und Stumm. Daneben das Audioformat, z. B. „PCM · 44.1 kHz · 2/0.0“.
 - **Quelle:** alle aktiven Quellen als Tasten
-- **Klangmodus:** alle Modi als Tasten. Der Modus der Automatik für die aktuelle Quelle ist gestrichelt umrandet.
-- **Klang:** Dirac Live (aus, Filter 1–3), Bass, Höhen
+- **Klangmodus:** alle Modi als Tasten. Der Modus der Automatik für die aktuelle Quelle ist gestrichelt umrandet, darunter steht die Regel, z. B. „Automatik für BluOS: Enhanced Stereo · Dirac Filter 2“.
+- **Klang:** Dirac Live (aus, Filter 1–3, der Filter der Regel ist gestrichelt umrandet), Bass, Höhen
 - **Zone 2** (wenn aktiviert): ein/aus, Quelle, Lautstärke, Stumm
 
 Kleine Kacheln zeigen nur Ein/Aus und die Lautstärke.
@@ -218,7 +222,9 @@ NAD_SetSource(23456, 1);
 NAD_SetVolume(23456, -32.5);             // dB, begrenzt auf „Höchste erlaubte Lautstärke“
 NAD_SetMute(23456, false);
 NAD_SetListeningMode(23456, 'EnhancedStereo');
-NAD_ApplySourceMode(23456);              // Automatik-Regel der aktuellen Quelle jetzt anwenden
+NAD_SetDirac(23456, 2);                  // 0 = aus, 1–3 = Filter
+NAD_SetSourceRule(23456, 1, 'EnhancedStereo', 2);  // Regel für Quelle 1 speichern ('' bzw. -1 = nicht ändern)
+NAD_ApplySourceMode(23456);              // Regel der aktuellen Quelle jetzt anwenden
 NAD_SendCommand(23456, 'Main.Sleep=30'); // beliebiger NAD-Befehl
 NAD_RequestStatus(23456);
 NAD_EnableNetworkStandby(23456);
