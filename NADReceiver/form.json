@@ -23,10 +23,10 @@
         },
         {
             "type": "ExpansionPanel",
-            "caption": "Automatik: Klangmodus und Dirac je Quelle",
+            "caption": "Automatik je Quelle: Klangmodus, Dirac, Einschaltlautstärke",
             "expanded": true,
             "items": [
-                { "type": "Label", "caption": "Pro Quelle festlegen, welcher Klangmodus und welcher Dirac-Live-Filter automatisch eingestellt werden: beim Umschalten auf die Quelle, beim Einschalten und bei Start der BluOS-Wiedergabe. Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo, Dirac unverändert. Tipp: In der Kachel lässt sich die aktuelle Einstellung mit „Für diese Quelle merken“ übernehmen." },
+                { "type": "Label", "caption": "Pro Quelle festlegen, welcher Klangmodus und welcher Dirac-Live-Filter automatisch eingestellt werden (beim Umschalten auf die Quelle, beim Einschalten und bei Start der BluOS-Wiedergabe) und mit welcher Lautstärke der Receiver auf dieser Quelle einschaltet (in dB, z. B. -35; leer = nicht ändern). Ohne eigene Einstellung gilt: BluOS → Enhanced Stereo, Dirac unverändert. Tipp: In der Kachel lässt sich die aktuelle Einstellung mit „Für diese Quelle merken“ übernehmen." },
                 {
                     "type": "List",
                     "name": "SourceModes",
@@ -39,7 +39,8 @@
                         { "name": "Source", "caption": "Nr.", "width": "50px", "add": 0, "save": true },
                         { "name": "Name", "caption": "Quelle", "width": "auto", "add": "" },
                         { "name": "Mode", "caption": "Klangmodus", "width": "240px", "add": "", "edit": { "type": "Select", "options": [] } },
-                        { "name": "Dirac", "caption": "Dirac Live", "width": "180px", "add": -1, "edit": { "type": "Select", "options": [
+                        { "name": "Volume", "caption": "Einschaltlautstärke (dB)", "width": "170px", "add": "", "edit": { "type": "ValidationTextBox" } },
+                        { "name": "Dirac", "caption": "Dirac Live", "width": "160px", "add": -1, "edit": { "type": "Select", "options": [
                             { "caption": "– nicht ändern –", "value": -1 },
                             { "caption": "Aus", "value": 0 },
                             { "caption": "Filter 1", "value": 1 },
@@ -50,6 +51,7 @@
                     "values": []
                 },
                 { "type": "CheckBox", "name": "ReapplyOnFormatChange", "caption": "Nach einem Wechsel des Audioformats erneut setzen (außer du hast den Modus selbst geändert)" },
+                { "type": "CheckBox", "name": "VolumeOnSourceSwitch", "caption": "Einschaltlautstärke auch beim Umschalten auf die Quelle setzen (nicht nur beim Einschalten)" },
                 { "type": "NumberSpinner", "name": "ModeDelay", "caption": "Verzögerung nach Quellwechsel", "suffix": "Sekunden", "minimum": 1, "maximum": 15 }
             ]
         },

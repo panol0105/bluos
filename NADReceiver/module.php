@@ -58,6 +58,7 @@ class NADReceiver extends IPSModule
         $this->RegisterPropertyString('SourceModes', '[]');         // [{"Source": n, "Mode": "EnhancedStereo"}]
         $this->RegisterPropertyBoolean('ReapplyOnFormatChange', true);
         $this->RegisterPropertyInteger('ModeDelay', 2);
+        $this->RegisterPropertyBoolean('VolumeOnSourceSwitch', false);  // Einschaltlautstärke auch beim Umschalten
 
         $this->RegisterPropertyBoolean('Zone2', false);
 
@@ -222,6 +223,9 @@ class NADReceiver extends IPSModule
             case 'Dirac':
                 $this->SetDirac((int) $Value);
                 break;
+            case 'TileSaveVolume':
+                $this->SetSourceVolume((int) $this->GetValue('Source'), $Value === '' ? '' : $this->FormatNumber((float) $this->GetValue('Volume')));
+                break;
             case 'TileSaveRule':
                 $mode = self::MODES[(int) $this->GetValue('ListeningMode')][0] ?? '';
                 $this->SetSourceRule((int) $this->GetValue('Source'), $mode, (int) $this->GetValue('Dirac'));
@@ -265,6 +269,9 @@ class NADReceiver extends IPSModule
     public function SetPower(bool $On)
     {
         $this->Send('Main.Power=' . ($On ? 'On' : 'Off'));
+        if ($On && !$this->GetValue('Power')) {
+            $this->SetBuffer('PendingPowerOnVolume', '1');
+        }
         $this->SetValue('Power', $On);
         if ($On) {
             $this->ScheduleModeApply(false, 4);
@@ -346,6 +353,16 @@ class NADReceiver extends IPSModule
             }
             $applied = true;
         }
+        // Einschaltlautstärke der Quelle (erst nach dem Umschalten auf BluOS, falls das noch aussteht)
+        if ($this->GetBuffer('PendingPowerOnVolume') === '1' && $this->GetTimerInterval('BluOSSwitch') == 0) {
+            $this->SetBuffer('PendingPowerOnVolume', '');
+            if ($rule['volume'] !== null) {
+                $volume = min($rule['volume'], $this->ReadPropertyFloat('MaxVolume'));
+                $this->SendDebug('Automatik', 'Quelle ' . $source . ' → Einschaltlautstärke ' . $this->FormatNumber($volume) . ' dB', 0);
+                $this->Send('Main.Volume=' . $this->FormatNumber($volume));
+                $applied = true;
+            }
+        }
         if ($rule['dirac'] >= 0 && $this->GetBuffer('ManualDiracSource') !== (string) $source) {
             if ((int) $this->GetValue('Dirac') !== $rule['dirac']) {
                 $this->SendDebug('Automatik', 'Quelle ' . $source . ' → Dirac ' . ($rule['dirac'] == 0 ? 'aus' : 'Filter ' . $rule['dirac']), 0);
@@ -354,6 +371,44 @@ class NADReceiver extends IPSModule
             $applied = true;
         }
         return $applied;
+    }
+
+    /** Einschaltlautstärke einer Quelle speichern, z. B. "-35" (dB). Leerer Text = Lautstärke nicht ändern. */
+    public function SetSourceVolume(int $Source, string $Volume)
+    {
+        if ($Source <= 0) {
+            return false;
+        }
+        $rules = $this->GetModeRows();
+        $rule = $rules[$Source] ?? ['mode' => '', 'dirac' => -1, 'volume' => null];
+        $rule['volume'] = $this->ParseVolume($Volume);
+        $rules[$Source] = $rule;
+        $this->SaveRules($rules);
+        return true;
+    }
+
+    private function SaveRules(array $rules)
+    {
+        $rows = [];
+        foreach ($rules as $number => $rule) {
+            $rows[] = [
+                'Source' => $number,
+                'Mode'   => $rule['mode'],
+                'Dirac'  => $rule['dirac'],
+                'Volume' => $rule['volume'] === null ? '' : $this->FormatNumber($rule['volume'])
+            ];
+        }
+        IPS_SetProperty($this->InstanceID, 'SourceModes', json_encode($rows));
+        IPS_ApplyChanges($this->InstanceID);
+    }
+
+    private function ParseVolume($value): ?float
+    {
+        $value = trim(str_replace([',', 'dB', ' '], ['.', '', ''], (string) $value));
+        if ($value === '' || !is_numeric($value)) {
+            return null;
+        }
+        return max(-92.0, min(19.0, round((float) $value * 2) / 2));
     }
 
     /** Dirac-Filter setzen (0 = aus, 1–3 = Filter). Gilt als manuelle Wahl für die aktuelle Quelle. */
@@ -375,13 +430,8 @@ class NADReceiver extends IPSModule
             return false;
         }
         $rules = $this->GetModeRows();
-        $rules[$Source] = ['mode' => $Mode, 'dirac' => max(-1, min(3, $Dirac))];
-        $rows = [];
-        foreach ($rules as $number => $rule) {
-            $rows[] = ['Source' => $number, 'Mode' => $rule['mode'], 'Dirac' => $rule['dirac']];
-        }
-        IPS_SetProperty($this->InstanceID, 'SourceModes', json_encode($rows));
-        IPS_ApplyChanges($this->InstanceID);
+        $rules[$Source] = ['mode' => $Mode, 'dirac' => max(-1, min(3, $Dirac)), 'volume' => $rules[$Source]['volume'] ?? null];
+        $this->SaveRules($rules);
         // Neue Regel gilt sofort, eigene Wahl ist damit "übernommen"
         $this->SetBuffer('ManualModeSource', '');
         $this->SetBuffer('ManualDiracSource', '');
@@ -445,6 +495,7 @@ class NADReceiver extends IPSModule
                 $wasOn = (bool) $this->GetValue('Power');
                 $this->SetValue('Power', $on);
                 if ($on && !$wasOn) {
+                    $this->SetBuffer('PendingPowerOnVolume', '1');
                     $this->ScheduleModeApply(false);
                 }
                 break;
@@ -455,6 +506,9 @@ class NADReceiver extends IPSModule
                 if ($changed) {
                     $this->SetBuffer('ManualModeSource', '');
                     $this->SetBuffer('ManualDiracSource', '');
+                    if ($this->ReadPropertyBoolean('VolumeOnSourceSwitch')) {
+                        $this->SetBuffer('PendingPowerOnVolume', '1');
+                    }
                     $this->ScheduleModeApply(false);
                 }
                 break;
@@ -581,8 +635,9 @@ class NADReceiver extends IPSModule
                 $source = (int) ($row['Source'] ?? 0);
                 if ($source > 0) {
                     $rules[$source] = [
-                        'mode'  => (string) ($row['Mode'] ?? ''),
-                        'dirac' => isset($row['Dirac']) && $row['Dirac'] !== '' ? (int) $row['Dirac'] : -1
+                        'mode'   => (string) ($row['Mode'] ?? ''),
+                        'dirac'  => isset($row['Dirac']) && $row['Dirac'] !== '' ? (int) $row['Dirac'] : -1,
+                        'volume' => $this->ParseVolume($row['Volume'] ?? '')
                     ];
                 }
             }
@@ -591,14 +646,14 @@ class NADReceiver extends IPSModule
         }
         $bluos = $this->GetBluOSSource();
         if ($bluos > 0) {
-            $rules[$bluos] = ['mode' => 'EnhancedStereo', 'dirac' => -1];
+            $rules[$bluos] = ['mode' => 'EnhancedStereo', 'dirac' => -1, 'volume' => null];
         }
         return $rules;
     }
 
     private function GetRuleForSource(int $source): array
     {
-        return $this->GetModeRows()[$source] ?? ['mode' => '', 'dirac' => -1];
+        return $this->GetModeRows()[$source] ?? ['mode' => '', 'dirac' => -1, 'volume' => null];
     }
 
     // ---------------------------------------------------------------------
@@ -618,12 +673,13 @@ class NADReceiver extends IPSModule
             if (isset($enabled[$number]) && !$enabled[$number]) {
                 continue;
             }
-            $rows[] = ['Source' => (int) $number, 'Name' => $number . ': ' . $name, 'Mode' => $rules[(int) $number]['mode'] ?? '', 'Dirac' => $rules[(int) $number]['dirac'] ?? -1];
+            $volume = $rules[(int) $number]['volume'] ?? null;
+            $rows[] = ['Source' => (int) $number, 'Name' => $number . ': ' . $name, 'Mode' => $rules[(int) $number]['mode'] ?? '', 'Dirac' => $rules[(int) $number]['dirac'] ?? -1, 'Volume' => $volume === null ? '' : $this->FormatNumber($volume)];
             $options[] = ['caption' => $number . ': ' . $name, 'value' => (int) $number];
         }
         if (count($rows) == 0) {
             foreach ($rules as $number => $rule) {
-                $rows[] = ['Source' => $number, 'Name' => 'Quelle ' . $number, 'Mode' => $rule['mode'], 'Dirac' => $rule['dirac']];
+                $rows[] = ['Source' => $number, 'Name' => 'Quelle ' . $number, 'Mode' => $rule['mode'], 'Dirac' => $rule['dirac'], 'Volume' => $rule['volume'] === null ? '' : $this->FormatNumber($rule['volume'])];
             }
         }
 
@@ -704,6 +760,7 @@ class NADReceiver extends IPSModule
             'modes'      => $modes,
             'rule'       => $rule['mode'] !== '' ? (self::MODES[$this->ModeIndex($rule['mode']) ?? -1][1] ?? $rule['mode']) : '',
             'ruleDirac'  => $rule['dirac'],
+            'ruleVolume' => $rule['volume'],
             'manual'     => $this->GetBuffer('ManualModeSource') === (string) $source,
             'manualDirac' => $this->GetBuffer('ManualDiracSource') === (string) $source,
             'sourceName' => (string) ($names[(string) $source] ?? ''),

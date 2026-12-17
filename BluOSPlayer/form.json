@@ -16,6 +16,8 @@
             "caption": "Ein- und Ausschalten",
             "items": [
                 { "type": "Select", "name": "DefaultPreset", "caption": "Favorit beim Einschalten", "options": [ { "caption": "Keiner – letzte Quelle fortsetzen", "value": 0 } ] },
+                { "type": "NumberSpinner", "name": "PowerOnVolume", "caption": "Einschaltlautstärke (0 = nicht ändern)", "suffix": "%", "minimum": 0, "maximum": 100 },
+                { "type": "CheckBox", "name": "PowerOnVolumeAlways", "caption": "Einschaltlautstärke auch setzen, wenn die Wiedergabe in der BluOS-App, per Spotify o. Ä. startet" },
                 {
                     "type": "Select",
                     "name": "OffMode",
@@ -64,6 +66,26 @@
         },
         {
             "type": "ExpansionPanel",
+            "caption": "KNX: Favoriten per Nummer starten",
+            "items": [
+                { "type": "Label", "caption": "Lege in Symcon für die Gruppenadresse eine KNX-Instanz mit 1 Byte (DPT 5.010, Werte 0–255) an und wähle hier deren Variable. Jeder empfangene Wert startet den Favoriten mit dieser Nummer – auch wenn derselbe Wert erneut gesendet wird." },
+                { "type": "SelectVariable", "name": "KNXVariable", "caption": "KNX-Variable (1 Byte)" },
+                {
+                    "type": "Select",
+                    "name": "KNXMode",
+                    "caption": "Nummerierung",
+                    "options": [
+                        { "caption": "Reihenfolge wie in der Kachel (erst „Meine Favoriten“, dann BluOS-Presets)", "value": 0 },
+                        { "caption": "Nummer = Preset-ID aus der BluOS-App", "value": 1 },
+                        { "caption": "Nummer = Position in „Meine Favoriten“", "value": 2 }
+                    ]
+                },
+                { "type": "CheckBox", "name": "KNXZeroOff", "caption": "Wert 0 schaltet den Player aus" },
+                { "type": "Label", "caption": "Die aktuelle Zuordnung Nummer → Favorit steht unten bei den Aktionen (nach dem Speichern aktualisiert)." }
+            ]
+        },
+        {
+            "type": "ExpansionPanel",
             "caption": "Spotify (optional)",
             "items": [
                 { "type": "Label", "caption": "Benötigt das Symcon-Modul „Spotify“ (Module Store), verbunden mit deinem Spotify-Konto. Dann erscheinen in der Kachel unter „Musik“ deine Playlists, Alben und die Spotify-Suche." },
@@ -83,6 +105,20 @@
         }
     ],
     "actions": [
+        {
+            "type": "List",
+            "name": "KNXNumbers",
+            "caption": "Nummern für KNX und BLUOS_StartFavoriteNumber",
+            "rowCount": 8,
+            "add": false,
+            "delete": false,
+            "columns": [
+                { "name": "Number", "caption": "Nr.", "width": "60px" },
+                { "name": "Name", "caption": "Favorit", "width": "auto" },
+                { "name": "Type", "caption": "Art", "width": "140px" }
+            ],
+            "values": []
+        },
         { "type": "Button", "caption": "Status jetzt abfragen", "onClick": "BLUOS_Update($id);" },
         { "type": "Button", "caption": "Favoriten neu einlesen", "onClick": "BLUOS_ReloadPresets($id); echo BLUOS_GetPresetList($id);" },
         { "type": "Button", "caption": "Gruppe auflösen", "onClick": "BLUOS_LeaveGroup($id);" }

@@ -62,6 +62,10 @@
     .seg button.rule:not(.sel) { outline: 1.5px dashed color-mix(in srgb, var(--c-accent) 70%, transparent); outline-offset: -1.5px; }
     .saverule { align-self: flex-start; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 16px; background: color-mix(in srgb, var(--c-accent) 15%, transparent); color: var(--c-accent); font-size: .84em; font-weight: 600; }
     .saverule svg { font-size: 14px; }
+    .pov { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .82em; color: var(--c-muted); }
+    .pov .t { flex: 1; min-width: 140px; }
+    .pov button { padding: 6px 10px; border-radius: 14px; background: color-mix(in srgb, var(--c-accent) 15%, transparent); color: var(--c-accent); font-weight: 600; }
+    .pov button.x { background: var(--c-soft); color: var(--c-muted); font-weight: 500; }
     .auto { font-size: .82em; color: var(--c-muted); display: flex; gap: 6px; align-items: flex-start; }
     .auto svg { margin-top: 2px; color: var(--c-accent); }
     .info { font-size: .82em; color: var(--c-muted); text-align: center; }
@@ -90,7 +94,7 @@
     @container (max-height: 260px) {
         .card:not(.vol), .banner.warn, .info { display: none; }
         .card.vol { background: none; padding: 0; }
-        .card.vol .ctitle, .card.vol .slider { display: none; }
+        .card.vol .ctitle, .card.vol .slider, .card.vol .pov { display: none; }
         main { justify-content: center; overflow: hidden; }
     }
     @container (max-width: 240px) {
@@ -121,6 +125,7 @@
                         <button id="mute" class="round mute" title="Stumm" onclick="tapMute()"></button>
                         <input id="vol" type="range" min="-80" max="0" step="0.5" oninput="volInput(this.value)" onchange="volChange(this.value)">
                     </div>
+                    <div id="pov" class="pov"></div>
                 </div>
                 <div class="card dim">
                     <div class="ctitle"><span>Quelle</span></div>
@@ -278,6 +283,32 @@
         }
     }
 
+    function renderPowerOnVolume() {
+        const box = $('pov');
+        box.innerHTML = '';
+        if (!S.power || !S.source) return;
+        const name = S.sourceName || 'diese Quelle';
+        const t = document.createElement('span');
+        t.className = 't';
+        const has = S.ruleVolume !== null && S.ruleVolume !== undefined;
+        t.textContent = has ? 'Einschaltlautstärke für ' + name + ': ' + fmt(S.ruleVolume) + ' dB' : 'Keine Einschaltlautstärke für ' + name;
+        box.appendChild(t);
+        const cur = Math.round((S.volume || 0) * 2) / 2;
+        if (!has || cur !== S.ruleVolume) {
+            const b = document.createElement('button');
+            b.textContent = (has ? 'Auf ' : 'Aktuelle übernehmen: ') + fmt(cur) + ' dB' + (has ? ' ändern' : '');
+            b.onclick = () => { S.ruleVolume = cur; renderPowerOnVolume(); send('TileSaveVolume', 'current'); };
+            box.appendChild(b);
+        }
+        if (has) {
+            const x = document.createElement('button');
+            x.className = 'x';
+            x.textContent = 'Entfernen';
+            x.onclick = () => { S.ruleVolume = null; renderPowerOnVolume(); send('TileSaveVolume', ''); };
+            box.appendChild(x);
+        }
+    }
+
     function renderVolume() {
         const v = S.volume === undefined ? -40 : S.volume;
         const slider = $('vol');
@@ -288,6 +319,7 @@
         $('mute').innerHTML = S.mute ? ICON_MUTE : ICON_VOL;
         $('mute').classList.toggle('active', !!S.mute);
         $('volcard').classList.toggle('muted', !!S.mute);
+        if (!dragging) renderPowerOnVolume();
     }
 
     function fit() {

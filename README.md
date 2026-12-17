@@ -37,7 +37,15 @@ Den Raumnamen zeigt Symcon als Kacheltitel an, die Kachel hält die von Symcon v
 - **Raumname und Status**, z. B. „Gruppe mit Küche“.
 - **Bewegungsmelder-Taste** (Männchen, nur wenn ein Bewegungsmelder eingestellt ist): zeigt den Countdown bis zum Auto-Aus, z. B. „20′“. Antippen pausiert das Auto-Aus bis morgen früh 4 Uhr („Pause“), erneutes Antippen aktiviert es wieder.
 - **Sleep-Timer** (Mond): antippen schaltet durch 15 → 30 → 60 → 90 Minuten → aus. Die Zahl zeigt die Restzeit. Nach Ablauf wird der Player ausgeschaltet (in Gruppen gilt die Einstellung „Ausschalten, wenn gruppiert“).
+- **Einstellungen** (Zahnrad): siehe unten
 - **Ein/Aus**
+
+### Einstellungen in der Kachel (Zahnrad)
+
+- **Einschaltlautstärke:** Schalter an, Lautstärke per Regler wählen oder **„Aktuelle Lautstärke übernehmen“** antippen. Beim Einschalten über Symcon (Kachel, Variable, Skript, KNX) stellt der Player diese Lautstärke ein.
+- **Auch bei Start aus BluOS-App oder Spotify:** Die Einschaltlautstärke gilt dann auch, wenn die Musik außerhalb von Symcon startet, z. B. in der BluOS-App, per Spotify Connect oder über die Tasten am Gerät. Gemeint ist der Wechsel von „aus“ (Stopp/Pause) zu „spielt“. Drehst du danach lauter, bleibt das so, bis der Player wieder aus war.
+
+Die Einstellung gilt je Player und steht auch in den Einstellungen der Instanz unter „Ein- und Ausschalten“. Beide Stellen zeigen denselben Wert.
 
 ### Player
 
@@ -101,6 +109,22 @@ Die Bilder (Cover und Favoriten) holt das Modul selbst vom Player und schickt si
 
 Die Variablen bleiben trotzdem erhalten. Damit funktionieren Skripte, Ereignisse, Sprachassistenten und Bewegungsmelder weiter.
 
+## KNX: Favoriten per Nummer starten
+
+Ein KNX-Taster oder eine Visualisierung sendet einen 1-Byte-Wert (0–255) auf eine Gruppenadresse, und der Player startet den Favoriten mit dieser Nummer.
+
+1. In Symcon unter dem KNX-Gateway eine **KNX-Instanz (EIS 6 / DPT 5.010, 1 Byte ohne Vorzeichen, 0–255)** für die Gruppenadresse anlegen.
+2. In der BluOS-Instanz unter **„KNX: Favoriten per Nummer starten“** die Variable dieser KNX-Instanz auswählen.
+3. **Nummerierung** wählen:
+   - *Reihenfolge wie in der Kachel* (Standard): 1, 2, 3 … zählt erst „Meine Favoriten“, dann die BluOS-Presets, genau wie sie auf der Kachel stehen. Ausgeblendete Favoriten zählen nicht mit.
+   - *Preset-ID aus der BluOS-App*: Nummer = Speicherplatz des Presets in BluOS.
+   - *Position in „Meine Favoriten“*: nur die Symcon-Favoriten, 1 = erster.
+4. **Wert 0** schaltet den Player aus (abschaltbar). Nummern ohne Favorit werden ignoriert und im Debug-Fenster vermerkt.
+
+Jedes Telegramm startet den Favoriten, auch wenn derselbe Wert zweimal hintereinander kommt. War der Player aus, gilt vorher die Einschaltlautstärke. Die aktuelle Zuordnung „Nummer → Favorit“ steht in der Instanz unten in der Liste **„Nummern für KNX“**. Auf der Kachel trägt jeder Favorit seine Nummer als kleines Abzeichen, solange eine KNX-Variable eingestellt ist.
+
+Tipp: Wenn du die Reihenfolge auf der Kachel änderst, ändern sich bei der Standard-Nummerierung auch die Nummern. Für feste Nummern auf KNX-Tastern ist „Preset-ID aus der BluOS-App“ am stabilsten.
+
 ## Installation
 
 **Variante A: eigenes Git-Repository (empfohlen)**
@@ -119,10 +143,12 @@ Lege danach pro Player über *Instanz hinzufügen* die Instanz „BluOSPlayer“
 
 - **Aktualisierungsintervall** (Standard 10 s): Nach jedem Befehl wird der Status ohnehin nach etwa 1,5 s neu gelesen.
 - **Favorit beim Einschalten**: Auswahl per Name aus den Favoriten des Players.
+- **Einschaltlautstärke** (0 = nicht ändern) und **„auch bei Start aus BluOS-App, Spotify o. Ä.“**: siehe „Einstellungen in der Kachel“.
 - **Ausschalten bedeutet**: Stopp oder Pause.
 - **Ausschalten, wenn gruppiert**:
   - *Nur diesen Player aus der Gruppe lösen* (Standard): Die anderen Räume spielen weiter. Ausnahme: Schaltest du in einer Zweiergruppe den Master aus, endet die Musik auch im zweiten Raum, weil die Quelle am Master hängt. Ab drei Playern übernehmen die übrigen die Gruppe.
   - *Ganze Gruppe stoppen*
+- **KNX**: siehe „KNX: Favoriten per Nummer starten“.
 - **Spotify (optional)**: Spotify-Instanz und ggf. Name des Players in Spotify (siehe oben).
 - **Bewegungsmelder**: Boolean-Variable (Bewegung oder Präsenz) und Nachlaufzeit in Minuten. Läuft Musik und es gibt so lange keine Bewegung, wird der Player ausgeschaltet; gilt eine Gruppe, gilt die Regel oben. Optional:
   - „invertiert“, falls dein Melder `false` bei Bewegung liefert
@@ -156,6 +182,9 @@ BLUOS_RenameFavorite(12345, 'a1b2c3d4e5', 'Bob');
 BLUOS_MoveFavorite(12345, 'a1b2c3d4e5', -1);
 BLUOS_DeleteFavorite(12345, 'a1b2c3d4e5');
 echo BLUOS_GetPresetList(12345);
+BLUOS_SetPowerOnVolume(12345, 20, true); // Einschaltlautstärke 20 %, auch bei Start aus der BluOS-App (0 = aus)
+BLUOS_StartFavoriteNumber(12345, 3);     // Favorit Nr. 3 wie per KNX, 0 = ausschalten
+echo BLUOS_GetFavoriteNumbers(12345);    // Zuordnung Nummer → Favorit als JSON
 BLUOS_Update(12345);
 ```
 
@@ -181,7 +210,7 @@ Für NAD-AV-Receiver mit Netzwerkanschluss, z. B. **T778** (auch T777, T787, T75
 1. **Steuerung im Standby am Receiver einschalten.** Sonst lässt sich der Receiver aus dem Standby nicht über das Netzwerk einschalten. Das geht am Gerät (Setup-Menü) oder nach dem ersten Verbinden über die Schaltfläche **„Netzwerk-Standby am Receiver aktivieren“** in der Instanz (Befehl `Main.ControlStandby=On`).
 2. **Instanz „NADReceiver“ anlegen.** Symcon legt automatisch einen **Client Socket** dazu an. Trage die IP-Adresse des Receivers ein, Port 23 ist voreingestellt. IP und Port übernimmt das Modul in den Client Socket.
 3. **Unter „Kopplung mit BluOS“** die BluOSPlayer-Instanz des T778 auswählen.
-4. **Optional unter „Automatik: Klangmodus und Dirac je Quelle“** pro Quelle Klangmodus und Dirac-Filter festlegen.
+4. **Optional unter „Automatik je Quelle: Klangmodus, Dirac, Einschaltlautstärke“** pro Quelle Klangmodus, Dirac-Filter und Einschaltlautstärke festlegen.
 
 Die Quellennamen liest das Modul aus dem Receiver. Deaktivierte Quellen werden ausgeblendet.
 
@@ -203,10 +232,21 @@ Klangmodus und Dirac werden gesetzt:
 
 **BluOS-Wiedergabe schaltet ein und um:** Startet auf dem BluOS-Teil die Wiedergabe (App, Favorit, Spotify Connect …), schaltet das Modul den Receiver ein, wechselt auf die BluOS-Quelle und setzt Klangmodus und Dirac-Filter der BluOS-Regel. Abschaltbar in der Instanz.
 
+## Einschaltlautstärke je Quelle
+
+In derselben Liste hat jede Quelle die Spalte **„Einschaltlautstärke (dB)“**, z. B. BluOS −35, TV −28,5, Plattenspieler −30. Leer heißt: Lautstärke nicht ändern. Erlaubt sind −92 bis +19 dB in 0,5-dB-Schritten, Komma oder Punkt sind egal. Die „Höchste erlaubte Lautstärke“ der Instanz gilt auch hier.
+
+Gesetzt wird die Lautstärke:
+- beim **Einschalten des Receivers** (Kachel, Skript, Fernbedienung, Taste am Gerät), und zwar die der Quelle, die danach aktiv ist,
+- beim **Einschalten durch BluOS-Wiedergabe** erst nach dem Umschalten auf die BluOS-Quelle, also mit dem BluOS-Wert,
+- optional auch bei jedem **Umschalten der Quelle** im laufenden Betrieb (Haken „Einschaltlautstärke auch beim Umschalten auf die Quelle setzen“, Standard aus).
+
+In der Kachel steht unter der Lautstärke „Einschaltlautstärke für BluOS: −31,5 dB“. **„Auf −27 dB ändern“** speichert die gerade eingestellte Lautstärke für die aktuelle Quelle, **„Entfernen“** löscht den Wert. Ist noch keiner gespeichert, heißt die Taste „Aktuelle übernehmen: −27 dB“.
+
 ## Kachel
 
 - **Kopf:** aktuelle Quelle und Klangmodus, Ein/Aus
-- **Lautstärke** in dB mit − / +, Regler und Stumm. Daneben das Audioformat, z. B. „PCM · 44.1 kHz · 2/0.0“.
+- **Lautstärke** in dB mit − / +, Regler und Stumm. Daneben das Audioformat, z. B. „PCM · 44.1 kHz · 2/0.0“. Darunter die Einschaltlautstärke der aktuellen Quelle (siehe oben).
 - **Quelle:** alle aktiven Quellen als Tasten
 - **Klangmodus:** alle Modi als Tasten. Der Modus der Automatik für die aktuelle Quelle ist gestrichelt umrandet, darunter steht die Regel, z. B. „Automatik für BluOS: Enhanced Stereo · Dirac Filter 2“.
 - **Klang:** Dirac Live (aus, Filter 1–3, der Filter der Regel ist gestrichelt umrandet), Bass, Höhen
@@ -224,6 +264,7 @@ NAD_SetMute(23456, false);
 NAD_SetListeningMode(23456, 'EnhancedStereo');
 NAD_SetDirac(23456, 2);                  // 0 = aus, 1–3 = Filter
 NAD_SetSourceRule(23456, 1, 'EnhancedStereo', 2);  // Regel für Quelle 1 speichern ('' bzw. -1 = nicht ändern)
+NAD_SetSourceVolume(23456, 1, '-35');   // Einschaltlautstärke für Quelle 1 in dB ('' = keine)
 NAD_ApplySourceMode(23456);              // Regel der aktuellen Quelle jetzt anwenden
 NAD_SendCommand(23456, 'Main.Sleep=30'); // beliebiger NAD-Befehl
 NAD_RequestStatus(23456);

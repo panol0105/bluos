@@ -43,7 +43,7 @@
     main { flex: 1; min-height: 0; display: flex; }
     .view { display: none; flex: 1; min-width: 0; min-height: 0; flex-direction: column; }
     #app[data-view="player"] .player, #app[data-view="favs"] .favs, #app[data-view="music"] .music,
-    #app[data-view="queue"] .queue, #app[data-view="rooms"] .rooms { display: flex; }
+    #app[data-view="queue"] .queue, #app[data-view="rooms"] .rooms, #app[data-view="settings"] .settings { display: flex; }
 
     /* Player */
     .player { gap: 9px; }
@@ -84,7 +84,7 @@
     .muted input[type=range] { opacity: .45; }
 
     /* Gemeinsam für Listen-Ansichten */
-    .favs, .music, .queue, .rooms { overflow-y: auto; gap: 8px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+    .favs, .music, .queue, .rooms, .settings { overflow-y: auto; gap: 8px; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     #mlist, #qlist { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
     input[type=range] { touch-action: pan-y; }
     .music, .queue { overflow: hidden; }
@@ -99,6 +99,7 @@
     .grid .hint { grid-column: 1 / -1; }
     .fav { display: block; width: 100%; min-width: 0; text-align: left; -webkit-appearance: none; appearance: none; }
     .fav .img { display: block; position: relative; width: 100%; height: auto; aspect-ratio: 1 / 1; border-radius: 10px; background: var(--c-soft) center / cover no-repeat; background-size: cover; outline: 2px solid transparent; outline-offset: 2px; transition: outline-color .2s; }
+    .fav .num { position: absolute; z-index: 1; right: 6px; bottom: 6px; min-width: 22px; height: 22px; padding: 0 5px; box-sizing: border-box; border-radius: 11px; background: rgba(0,0,0,.6); color: #fff; font-size: 12px; font-weight: 700; display: flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
     .fav .img .ph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-weight: 700; font-size: 1.3em; color: var(--c-muted); }
     @supports not (aspect-ratio: 1 / 1) { .fav .img { height: 0; padding-bottom: 100%; } }
     .fav .name { display: block; margin-top: 5px; font-size: .8em; line-height: 1.25; max-height: 2.5em; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
@@ -184,6 +185,19 @@
     .rbtns { display: flex; gap: 8px; }
     .rbtns .ghost { flex: 1; }
 
+    /* Einstellungen */
+    .settings { gap: 10px; }
+    .shead { display: flex; align-items: center; gap: 8px; }
+    .shead .mtitle { flex: 1; font-weight: 600; }
+    .scard { background: var(--c-softer); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+    .srow { display: flex; align-items: center; gap: 10px; }
+    .srow .lbl { flex: 1; min-width: 0; }
+    .srow .lbl small { display: block; color: var(--c-muted); font-size: .8em; margin-top: 2px; }
+    .sw.on { background: var(--c-accent); }
+    .sw.on::after { left: 19px; }
+    @media (pointer: coarse) { .sw.on::after { left: 23px; } }
+    .sval { font-size: .86em; color: var(--c-muted); width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+
     /* Navigation */
     nav { display: flex; background: var(--c-soft); border-radius: 10px; padding: 3px; gap: 3px; flex: none; }
     nav button { flex: 1; padding: 7px 4px; border-radius: 8px; font-size: .82em; color: var(--c-muted); white-space: nowrap; display: flex; align-items: center; justify-content: center; gap: 5px; min-width: 0; }
@@ -239,7 +253,7 @@
     }
     /* Sehr schmal (z. B. iPhone-Kachel 1×1 oder 2×1) */
     @container (max-width: 320px) {
-        #sleep:not(.active), #motion:not(.active):not(.paused) { display: none; }
+        #sleep:not(.active), #motion:not(.active):not(.paused), #setbtn { display: none; }
         .controls .mode { display: none; }
         .vol span { display: none; }
         .controls { gap: 4px; }
@@ -272,7 +286,7 @@
         .art { align-items: flex-end; }
         .view:not(.player) { grid-column: 2; grid-row: 3; display: none !important; }
         #app[data-panel="favs"] .favs, #app[data-panel="music"] .music,
-        #app[data-panel="queue"] .queue, #app[data-panel="rooms"] .rooms { display: flex !important; }
+        #app[data-panel="queue"] .queue, #app[data-panel="rooms"] .rooms, #app[data-panel="settings"] .settings { display: flex !important; }
         .grid { grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
         .toast { left: 75%; }
     }
@@ -294,6 +308,7 @@
                 <div id="sub" class="sub"></div>
             </div>
             <button id="motion" class="chip" onclick="tapMotion()"></button>
+            <button id="setbtn" class="chip show" title="Einstellungen" onclick="go('settings')"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
             <button id="sleep" class="chip show" title="Sleep-Timer: antippen für 15 / 30 / 60 / 90 Minuten" onclick="tapSleep()">
                 <svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><span id="sleepv"></span>
             </button>
@@ -358,6 +373,11 @@
                     <button title="Aktualisieren" onclick="loadQueue()"><svg viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-3-6.7L21 8"/><path d="M21 3v5h-5"/></svg></button>
                 </div>
                 <div id="qlist" class="list"></div>
+            </section>
+
+            <section class="view settings">
+                <div class="shead"><div class="mtitle">Einstellungen</div><button class="pill" onclick="go('player')">Fertig</button></div>
+                <div id="setbody"></div>
             </section>
 
             <section class="view rooms">
@@ -450,6 +470,54 @@
 
     function isWide() {
         return getComputedStyle(document.querySelector('nav [data-go="player"]')).display === 'none';
+    }
+
+    let setDragging = false;
+    function saveSettings(vol, always) {
+        S.powerOnVolume = vol; S.powerOnVolumeAlways = always;
+        renderSettings();
+        send('TileSettings', JSON.stringify({ powerOnVolume: vol, always: always }));
+    }
+    function renderSettings() {
+        const body = $('setbody');
+        if (!body) return;
+        body.innerHTML = '';
+        const vol = S.powerOnVolume || 0;
+        const card = document.createElement('div');
+        card.className = 'scard';
+        const row = document.createElement('div');
+        row.className = 'srow';
+        row.innerHTML = '<div class="lbl">Einschaltlautstärke<small></small></div><button class="sw" title="Einschaltlautstärke ein/aus"></button>';
+        row.querySelector('small').textContent = vol > 0 ? 'Beim Einschalten auf ' + vol + ' % stellen' : 'Aus – Lautstärke bleibt, wie sie war';
+        const sw = row.querySelector('.sw');
+        sw.classList.toggle('on', vol > 0);
+        sw.onclick = () => saveSettings(vol > 0 ? 0 : Math.max(5, S.volume || 25), S.powerOnVolumeAlways !== false);
+        card.appendChild(row);
+        if (vol > 0) {
+            const sl = document.createElement('div');
+            sl.className = 'srow';
+            sl.innerHTML = '<input type="range" min="1" max="100" step="1"><span class="sval"></span>';
+            const input = sl.querySelector('input'), val = sl.querySelector('.sval');
+            input.value = vol; val.textContent = vol + ' %'; input.style.setProperty('--p', vol + '%');
+            input.oninput = () => { setDragging = true; val.textContent = input.value + ' %'; input.style.setProperty('--p', input.value + '%'); };
+            input.onchange = () => { setDragging = false; saveSettings(parseInt(input.value), S.powerOnVolumeAlways !== false); };
+            card.appendChild(sl);
+            const take = document.createElement('button');
+            take.className = 'pill';
+            take.style.alignSelf = 'flex-start';
+            take.textContent = 'Aktuelle Lautstärke übernehmen (' + (S.volume || 0) + ' %)';
+            take.onclick = () => saveSettings(Math.max(1, S.volume || 1), S.powerOnVolumeAlways !== false);
+            card.appendChild(take);
+            const al = document.createElement('div');
+            al.className = 'srow';
+            al.innerHTML = '<div class="lbl">Auch bei Start aus BluOS-App oder Spotify<small>Sonst nur beim Einschalten über Symcon</small></div><button class="sw"></button>';
+            const sw2 = al.querySelector('.sw');
+            sw2.classList.toggle('on', S.powerOnVolumeAlways !== false);
+            sw2.onclick = () => saveSettings(vol, !(S.powerOnVolumeAlways !== false));
+            card.appendChild(al);
+        }
+        body.appendChild(card);
+        body.insertAdjacentHTML('beforeend', '<div class="hint">Weitere Einstellungen findest du in den Eigenschaften der Instanz in Symcon.</div>');
     }
 
     function go(view) {
@@ -550,6 +618,7 @@
         renderProgress();
         renderPresets();
         if (!roomDragging) renderRooms();
+        if (!setDragging) renderSettings();
         go($('app').dataset.view);
     }
 
@@ -623,7 +692,7 @@
     const ICON_STAR = '<svg viewBox="0 0 24 24"><path d="m12 3 2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1-4.4-4.3 6.1-.9z"/></svg>';
     const ICON_MORE = '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/></svg>';
 
-    function favTile(name, src, active, onTap) {
+    function favTile(name, src, active, onTap, number) {
         const b = document.createElement('button');
         b.className = 'fav' + (active ? ' active' : '');
         b.onclick = onTap;
@@ -631,6 +700,13 @@
         img.className = 'img';
         if (src) img.style.backgroundImage = 'url("' + src + '")';
         else img.innerHTML = '<span class="ph"></span>', img.firstChild.textContent = (name || '?').trim().charAt(0).toUpperCase();
+        if (number) {
+            const n = document.createElement('span');
+            n.className = 'num';
+            n.title = 'KNX-Nummer';
+            n.textContent = number;
+            img.appendChild(n);
+        }
         const nm = document.createElement('div');
         nm.className = 'name';
         nm.textContent = name;
@@ -681,6 +757,8 @@
                     toast('▶ ' + f.name);
                     send('TileFavPlay', f.id);
                 });
+                const fn = S.favNumbers && S.favNumbers['f:' + f.id];
+                if (fn) { const n = document.createElement('span'); n.className = 'num'; n.title = 'KNX-Nummer'; n.textContent = fn; b.querySelector('.img').appendChild(n); }
                 const edit = document.createElement('div');
                 edit.className = 'edit';
                 const mk = (cls, html, title, fn) => { const x = document.createElement('span'); x.className = cls; x.innerHTML = html; x.title = title; x.onclick = ev => { ev.stopPropagation(); fn(); }; return x; };
@@ -731,7 +809,7 @@
             }
             return;
         }
-        presets.forEach(p => grid.appendChild(favTile(p.name, IMG.presets[p.id], S.power && S.preset === p.id, () => tapPreset(p.id))));
+        presets.forEach(p => grid.appendChild(favTile(p.name, IMG.presets[p.id], S.power && S.preset === p.id, () => tapPreset(p.id), S.favNumbers && S.favNumbers['p:' + p.id])));
     }
 
     function volumeRow(value, muted, onVolume, onMute) {

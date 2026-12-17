@@ -39,6 +39,8 @@ class BluOSPlayer extends IPSModule
 
         // Ein/Aus
         $this->RegisterPropertyInteger('DefaultPreset', 0);
+        $this->RegisterPropertyInteger('PowerOnVolume', 0);          // 0 = Lautstärke nicht ändern
+        $this->RegisterPropertyBoolean('PowerOnVolumeAlways', true); // auch bei Start aus BluOS-App, Spotify …
         $this->RegisterPropertyInteger('OffMode', 0);       // 0 = Stopp, 1 = Pause
         $this->RegisterPropertyInteger('GroupOffMode', 0);  // 0 = nur diesen Player aus Gruppe lösen, 1 = ganze Gruppe stoppen
 
@@ -55,6 +57,11 @@ class BluOSPlayer extends IPSModule
         // Spotify über das Symcon-Spotify-Modul
         $this->RegisterPropertyInteger('SpotifyInstance', 0);
         $this->RegisterPropertyString('SpotifyDevice', '');
+
+        // KNX: Favorit per 1-Byte-Wert (DPT 5.010) starten
+        $this->RegisterPropertyInteger('KNXVariable', 0);
+        $this->RegisterPropertyInteger('KNXMode', 0);       // 0 = Reihenfolge wie in der Kachel, 1 = BluOS-Preset-ID, 2 = Symcon-Favorit Nr.
+        $this->RegisterPropertyBoolean('KNXZeroOff', true);
 
         // Interner Zustand
         $this->RegisterAttributeString('State', '');
@@ -146,6 +153,11 @@ class BluOSPlayer extends IPSModule
             $this->RegisterMessage($motionID, VM_UPDATE);
             $this->RegisterReference($motionID);
         }
+        $knxID = $this->ReadPropertyInteger('KNXVariable');
+        if ($knxID > 0 && IPS_VariableExists($knxID)) {
+            $this->RegisterMessage($knxID, VM_UPDATE);
+            $this->RegisterReference($knxID);
+        }
         $spotifyID = $this->ReadPropertyInteger('SpotifyInstance');
         if ($spotifyID > 0 && IPS_InstanceExists($spotifyID)) {
             $this->RegisterReference($spotifyID);
@@ -173,6 +185,12 @@ class BluOSPlayer extends IPSModule
     {
         if ($Message == IPS_KERNELSTARTED) {
             $this->ApplyChanges();
+            return;
+        }
+
+        if ($Message == VM_UPDATE && $SenderID == $this->ReadPropertyInteger('KNXVariable') && $SenderID > 0) {
+            // Jede Aktualisierung zählt, auch der gleiche Wert erneut (Taster zweimal gedrückt)
+            $this->StartFavoriteNumber((int) $Data[0]);
             return;
         }
 
@@ -302,6 +320,11 @@ class BluOSPlayer extends IPSModule
                 }
                 break;
 
+            case 'TileSettings':
+                $data = json_decode((string) $Value, true) ?: [];
+                $this->SetPowerOnVolume((int) ($data['powerOnVolume'] ?? 0), (bool) ($data['always'] ?? true));
+                break;
+
             case 'TileFavAdd':
                 $this->TileFavoriteAdd(json_decode((string) $Value, true) ?: []);
                 break;
@@ -379,6 +402,7 @@ class BluOSPlayer extends IPSModule
     public function PowerOn()
     {
         $this->WriteAttributeBoolean('AutoOff', false);
+        $this->ApplyPowerOnVolume();
 
         if ($this->GetValue('Mute')) {
             $this->Request('/Volume?mute=0');
@@ -429,6 +453,38 @@ class BluOSPlayer extends IPSModule
 
         $this->SetValueIfChanged('Power', false);
         $this->RefreshSoon();
+    }
+
+    /**
+     * Einschaltlautstärke speichern: 1–100 %, 0 = Lautstärke beim Einschalten nicht ändern.
+     * $Always: auch anwenden, wenn die Wiedergabe außerhalb von Symcon startet (BluOS-App, Spotify …).
+     */
+    public function SetPowerOnVolume(int $Volume, bool $Always)
+    {
+        $Volume = max(0, min(100, $Volume));
+        if ($Volume === $this->ReadPropertyInteger('PowerOnVolume') && $Always === $this->ReadPropertyBoolean('PowerOnVolumeAlways')) {
+            return true;
+        }
+        IPS_SetProperty($this->InstanceID, 'PowerOnVolume', $Volume);
+        IPS_SetProperty($this->InstanceID, 'PowerOnVolumeAlways', $Always);
+        IPS_ApplyChanges($this->InstanceID);
+        return true;
+    }
+
+    private function ApplyPowerOnVolume()
+    {
+        $volume = $this->ReadPropertyInteger('PowerOnVolume');
+        if ($volume <= 0) {
+            return;
+        }
+        // Nicht doppelt setzen (Symcon-Einschalten wird kurz danach auch als Start erkannt)
+        if ((int) $this->GetBuffer('PowerOnVolumeAt') > time() - 20) {
+            return;
+        }
+        $this->SetBuffer('PowerOnVolumeAt', (string) time());
+        $this->SendDebug('Einschaltlautstärke', $volume . ' %', 0);
+        $this->Request('/Volume?level=' . $volume . '&tell_slaves=0');
+        $this->SetValueIfChanged('Volume', $volume);
     }
 
     public function Play()
@@ -686,7 +742,12 @@ class BluOSPlayer extends IPSModule
         $this->WriteAttributeString('State', $state);
 
         $playing = in_array($state, ['play', 'stream', 'connecting']);
+        $wasPlaying = (bool) $this->GetValue('Power');
         $this->SetValueIfChanged('Power', $playing);
+        if ($playing && !$wasPlaying && $this->GetBuffer('StatusSeen') === '1' && $this->ReadPropertyBoolean('PowerOnVolumeAlways')) {
+            $this->ApplyPowerOnVolume();
+        }
+        $this->SetBuffer('StatusSeen', '1');
 
         if ($playing) {
             $playback = self::PB_PLAY;
@@ -996,6 +1057,14 @@ class BluOSPlayer extends IPSModule
 
         $this->FillFormElement($form['elements'], 'TileFavorites', 'values', $rows);
         $this->FillFormElement($form['elements'], 'DefaultPreset', 'options', $options);
+        $numbers = [];
+        foreach ($this->GetNumberedFavorites() as $number => $entry) {
+            $numbers[] = ['Number' => $number, 'Name' => $entry['name'], 'Type' => $entry['type'] === 'preset' ? 'BluOS-Preset' : 'Symcon-Favorit'];
+        }
+        if ($this->ReadPropertyBoolean('KNXZeroOff')) {
+            array_unshift($numbers, ['Number' => 0, 'Name' => 'Ausschalten', 'Type' => '']);
+        }
+        $this->FillFormElement($form['actions'], 'KNXNumbers', 'values', $numbers);
         return json_encode($form);
     }
 
@@ -1063,6 +1132,88 @@ class BluOSPlayer extends IPSModule
     }
 
     /** Favoriten für die Kachel: nur angehakte, in der gewählten Reihenfolge, ggf. mit eigenem Namen. */
+    /**
+     * Startet einen Favoriten über seine Nummer (z. B. von einer KNX-Gruppenadresse, 1 Byte).
+     * 0 = ausschalten (wenn eingestellt). Die Bedeutung der Nummer legt „KNXMode“ fest.
+     */
+    public function StartFavoriteNumber(int $Number)
+    {
+        if ($Number === 0 && $this->ReadPropertyBoolean('KNXZeroOff')) {
+            $this->SendDebug('Nummer', '0 → ausschalten', 0);
+            $this->PowerOff();
+            return true;
+        }
+        $entry = $this->GetNumberedFavorites()[$Number] ?? null;
+        if ($entry === null) {
+            $this->SendDebug('Nummer', $Number . ' → kein Favorit mit dieser Nummer', 0);
+            return false;
+        }
+        $this->SendDebug('Nummer', $Number . ' → ' . $entry['name'], 0);
+        $this->WriteAttributeBoolean('AutoOff', false);
+        if ($entry['type'] === 'preset') {
+            $this->ApplyPowerOnVolumeIfOff();
+            $this->PlayPreset((int) $entry['id']);
+        } else {
+            $this->ApplyPowerOnVolumeIfOff();
+            $this->PlayFavorite((string) $entry['id']);
+        }
+        return true;
+    }
+
+    /** Nummer => Favorit, wie sie für KNX und StartFavoriteNumber gilt (als JSON). */
+    public function GetFavoriteNumbers()
+    {
+        $list = [];
+        foreach ($this->GetNumberedFavorites() as $number => $entry) {
+            $list[] = ['number' => $number, 'name' => $entry['name'], 'type' => $entry['type']];
+        }
+        return json_encode($list);
+    }
+
+    private function GetNumberedFavorites(): array
+    {
+        $mode = $this->ReadPropertyInteger('KNXMode');
+        $result = [];
+        if ($mode === 1) {
+            // Nummer = Preset-ID aus der BluOS-App
+            foreach (json_decode($this->GetBuffer('TilePresets') ?: '[]', true) as $preset) {
+                $result[(int) $preset['id']] = ['type' => 'preset', 'id' => (int) $preset['id'], 'name' => $preset['name']];
+            }
+        } elseif ($mode === 2) {
+            foreach ($this->GetFavorites() as $index => $favorite) {
+                $result[$index + 1] = ['type' => 'favorite', 'id' => $favorite['id'], 'name' => $favorite['name']];
+            }
+        } else {
+            // Reihenfolge wie in der Kachel: erst „Meine Favoriten“, dann die angezeigten BluOS-Presets
+            $number = 1;
+            foreach ($this->GetFavorites() as $favorite) {
+                $result[$number++] = ['type' => 'favorite', 'id' => $favorite['id'], 'name' => $favorite['name']];
+            }
+            foreach ($this->GetTilePresets() as $preset) {
+                $result[$number++] = ['type' => 'preset', 'id' => (int) $preset['id'], 'name' => $preset['name']];
+            }
+        }
+        return array_filter($result, fn ($k) => $k >= 1 && $k <= 255, ARRAY_FILTER_USE_KEY);
+    }
+
+    /** Für die Kachel: {"f:<id>": Nummer, "p:<id>": Nummer} */
+    private function FavoriteNumberMap(): array
+    {
+        $map = [];
+        foreach ($this->GetNumberedFavorites() as $number => $entry) {
+            $map[($entry['type'] === 'preset' ? 'p:' : 'f:') . $entry['id']] = $number;
+        }
+        return $map;
+    }
+
+    /** Einschaltlautstärke, wenn der Player gerade aus ist (Favorit startet ihn). */
+    private function ApplyPowerOnVolumeIfOff()
+    {
+        if (!$this->GetValue('Power')) {
+            $this->ApplyPowerOnVolume();
+        }
+    }
+
     private function GetTilePresets(): array
     {
         $result = [];
@@ -1186,7 +1337,10 @@ class BluOSPlayer extends IPSModule
             'sleepAt'     => $this->GetTimerInterval('SleepOff') > 0 ? (int) $this->GetBuffer('SleepAt') : 0,
             'spotify'     => $this->SpotifyAvailable(),
             'favorites'   => array_map(fn ($f) => ['id' => $f['id'], 'name' => $f['name'], 'text2' => $f['text2'] ?? '', 'url' => $f['url']], $this->GetFavorites()),
-            'canSaveCurrent' => $this->GetCurrentFavoriteCandidate() !== null
+            'canSaveCurrent' => $this->GetCurrentFavoriteCandidate() !== null,
+            'powerOnVolume' => $this->ReadPropertyInteger('PowerOnVolume'),
+            'favNumbers'  => $this->ReadPropertyInteger('KNXVariable') > 0 ? $this->FavoriteNumberMap() : null,
+            'powerOnVolumeAlways' => $this->ReadPropertyBoolean('PowerOnVolumeAlways')
         ];
     }
 
